@@ -16,6 +16,8 @@ const text = (s: string) => ScVal.scvString(s);
 const who = (address: string) => new Address(address).toScVal();
 const bytes = (b: Uint8Array) => ScVal.scvBytes(b);
 
+/** Just under the largest fee a transaction can name, about 429 XLM. */
+const MAX_FEE = 2 ** 32 - 10_000;
 /** The most ledgers Stellar looks through for one question about events. */
 const EVENT_SPAN = 10_000;
 /** Players per request: each has two records, and Stellar answers for 200. */
@@ -175,7 +177,7 @@ export class Stellar implements Chain {
     const run = await this.#server.simulateTransaction(draft);
     if (rpc.Api.isSimulationError(run)) throw refusal(run.error);
     const { instructions, diskReadBytes, writeBytes } = run.transactionData.build().resources;
-    const fee = Math.ceil(Number(run.minResourceFee) * 1.3) + SPARE_FEE;
+    const fee = Math.max(Number(run.minResourceFee), Math.min(MAX_FEE, Math.ceil(Number(run.minResourceFee) * 1.3) + SPARE_FEE));
     run.transactionData.setResources(Math.ceil(instructions * 1.4) + 500_000, diskReadBytes, writeBytes + SPARE_BYTES).setResourceFee(fee);
     run.minResourceFee = String(fee);
     return rpc.assembleTransaction(draft, run).build();

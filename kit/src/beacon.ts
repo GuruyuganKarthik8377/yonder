@@ -7,11 +7,12 @@ import type { rpc, Transaction } from "@stellar/stellar-sdk";
 
 /** Ledgers close about every 5 seconds. */
 export const LEDGERS_PER_DAY = 17_280;
-/** The longest life Stellar allows (max_entry_ttl), counting the current ledger. */
-export const FULL_LIFE = 3_110_400;
+/** The life the contract gives a new claim: LIFE in its store.rs. On mainnet a
+ *  record starts with more, so its beacon only begins to dim later. */
+export const FULL_LIFE = 45 * LEDGERS_PER_DAY;
 
 export interface Beacon {
-  /** 1 at full life, 0 when it goes out. */
+  /** 1 for a new claim, 0 when it goes out. */
   brightness: number;
   daysLeft: number;
   /** The last ledger it shines in. */
@@ -21,7 +22,7 @@ export interface Beacon {
 /** What a record's life looks like at a ledger. */
 export function beaconAt(until: number, ledger: number): Beacon {
   const left = Math.max(0, until - ledger);
-  return { until, brightness: Math.min(1, left / (FULL_LIFE - 1)), daysLeft: left / LEDGERS_PER_DAY };
+  return { until, brightness: Math.min(1, left / FULL_LIFE), daysLeft: left / LEDGERS_PER_DAY };
 }
 
 /** The ledger key of one of the contract's records: Key in its store.rs. */
@@ -53,7 +54,7 @@ export async function readBeacons(server: rpc.Server, contract: string, stars: {
 /** A transaction, ready to sign, that gives a claim its full life again. */
 export async function relight(server: rpc.Server, passphrase: string, payer: string, contract: string, star: { x: number; y: number }): Promise<Transaction> {
   const tx = new TransactionBuilder(await server.getAccount(payer), { fee: "100", networkPassphrase: passphrase })
-    .addOperation(Operation.extendFootprintTtl({ extendTo: FULL_LIFE - 1 }))
+    .addOperation(Operation.extendFootprintTtl({ extendTo: FULL_LIFE }))
     .setSorobanData(new SorobanDataBuilder().setReadOnly([claimKey(contract, star.x, star.y)]).build())
     .setTimeout(60)
     .build();

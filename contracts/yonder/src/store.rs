@@ -29,11 +29,12 @@ pub enum Key {
 
 /// Ledgers close about every 5 seconds.
 const DAY: u32 = 17_280;
-/// Every write keeps its entry alive this long, which is also mainnet's minimum
-/// for a new entry. A hunt lasts at most 90 days, so its records outlive it. An
-/// archived entry is not lost: it can be restored.
-const LIFE: u32 = 120 * DAY;
-const RENEW_BELOW: u32 = 100 * DAY;
+/// Every write keeps its entry alive at least this long. The writer pays for it
+/// up front, and on testnet that is most of what a call costs. On mainnet a new
+/// entry always gets 120 days. A hunt lasts at most 30 days, so its records
+/// outlive it. An archived entry is not lost: it can be restored.
+const LIFE: u32 = 45 * DAY;
+const RENEW_BELOW: u32 = 35 * DAY;
 
 pub fn get<T: TryFromVal<Env, Val>>(env: &Env, key: &Key) -> Option<T> {
     env.storage().persistent().get(key)

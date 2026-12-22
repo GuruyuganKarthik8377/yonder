@@ -30,7 +30,7 @@ use crate::store::{self, Key};
 const MAX_PLACES: u32 = 1000;
 /// Their addresses share one record, which Stellar limits to 64 KiB.
 const MAX_PLAYERS: u32 = 1000;
-const MAX_SECONDS: u64 = 90 * 24 * 60 * 60;
+const MAX_SECONDS: u64 = 30 * 24 * 60 * 60;
 const MAX_TITLE: u32 = 60;
 const MAX_CLUE: u32 = 280;
 const MAX_NICKNAME: u32 = 20;

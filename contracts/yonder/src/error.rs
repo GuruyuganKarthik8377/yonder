@@ -15,7 +15,7 @@ pub enum Error {
     BadPrize = 4,
     /// A text is empty or too long, or a nickname has unusual characters.
     BadText = 5,
-    /// A hunt must end in the future, and within 90 days.
+    /// A hunt must end in the future, and within 30 days.
     BadEnd = 6,
     /// The hunt has ended.
     HuntOver = 7,

@@ -579,16 +579,16 @@ fn the_star_is_revealed_after_the_end() {
 }
 
 /// The website shows a claimed star's beacon as bright as its record has life
-/// left on Stellar, so a claim must start with 120 days.
+/// left on Stellar, so a claim must start with 45 days.
 #[test]
-fn a_claim_starts_with_120_days_of_light() {
+fn a_claim_starts_with_45_days_of_light() {
     let w = World::new();
     let pilot = Address::generate(&w.env);
     w.yonder.claim(&pilot, &1, &3);
     w.env.as_contract(&w.yonder.address, || {
         let storage = w.env.storage().persistent();
         for key in [Key::Claim(1, 3), Key::Pilot(pilot.clone())] {
-            assert_eq!(storage.get_ttl(&key), 120 * 17_280);
+            assert_eq!(storage.get_ttl(&key), 45 * 17_280);
         }
     });
 }

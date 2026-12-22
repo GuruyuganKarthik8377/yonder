@@ -404,8 +404,8 @@ function systemActions(): string {
   const main = disco === null && !claimState.pending
     ? `<button class="contact-button" data-act="claim">Claim this star</button>`
     : `<button class="contact-button" data-act="warp">Warp on</button>`;
-  const dim = disco?.beacon && disco.beacon.brightness < 0.97 && !claimState.pending;
-  return `${main}<span class="log__links">${disco === null ? link("warp", "Warp on") : ""}${disco ? link("certificate", "Certificate") : ""}${dim ? link("relight", "Relight its beacon") : ""}${link("prove", "Ask the chain")}${narrow() ? link("record", "Star record") : ""}${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}${sys?.planets.length ? link("planets", "Planets") : ""}${link("jump", "Jump to")}</span>`;
+  const dim = disco?.beacon && disco.beacon.brightness < 0.6 && !claimState.pending;
+  return `${main}<span class="log__links">${disco === null && !claimState.pending ? link("warp", "Warp on") : ""}${disco ? link("certificate", "Certificate") : ""}${dim ? link("relight", "Relight its beacon") : ""}${link("prove", "Ask the chain")}${narrow() ? link("record", "Star record") : ""}${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}${sys?.planets.length ? link("planets", "Planets") : ""}${link("jump", "Jump to")}</span>`;
 }
 
 function rerenderSystem() {
@@ -1002,7 +1002,8 @@ function tickSim() {
   const now = performance.now();
   const dt = now - lastT;
   lastT = now;
-  if (speed === 1) simH += (clock.now() - simH) * Math.min(1, dt / 400); // follow the chain, no jumps
+  const behind = clock.now() - simH;
+  if (speed === 1) simH += Math.abs(behind) > 1000 ? behind : behind * Math.min(1, dt / 400); // follow the chain, no jumps but the first
   else simH += (dt / LEDGER_MS) * speed;
   $("blockNum").textContent = clock.ledger ? fmt(Math.floor(simH)) : "—";
   document.querySelectorAll(".live-block").forEach((e) => (e.textContent = $("blockNum").textContent));

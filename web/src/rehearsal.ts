@@ -73,7 +73,7 @@ export class Rehearsal implements Chain {
 
   async createHunt(organiser: Keypair, r: Rules) {
     const { value, ...receipt } = await this.#change((s, now) => {
-      if (r.endsAt <= now || r.endsAt - now > 90 * 86400) throw new Refusal(6);
+      if (r.endsAt <= now || r.endsAt - now > 30 * 86400) throw new Refusal(6);
       if (!r.title || r.title.length > 60 || !r.clue || r.clue.length > 280) throw new Refusal(5);
       if (r.prize < 0n || r.places < 1 || r.places > 1000) throw new Refusal(4);
       const id = s.hunts.length;

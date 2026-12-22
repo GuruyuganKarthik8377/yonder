@@ -23,10 +23,10 @@ test("records are looked up under the contract's own keys", () => {
 
 test("a beacon dims with the life left in its record", () => {
   const now = 5_000_000;
-  assert.equal(beaconAt(now + FULL_LIFE - 1, now).brightness, 1);
-  const fresh = beaconAt(now + 120 * LEDGERS_PER_DAY, now); // a new claim
-  assert.equal(fresh.daysLeft, 120);
-  assert.ok(fresh.brightness > 0.66 && fresh.brightness < 0.67);
+  assert.equal(beaconAt(now + 120 * LEDGERS_PER_DAY, now).brightness, 1);
+  const fresh = beaconAt(now + FULL_LIFE, now); // a new claim
+  assert.deepEqual([fresh.daysLeft, fresh.brightness], [45, 1]);
+  assert.equal(beaconAt(now + FULL_LIFE / 3, now).brightness, 1 / 3);
   assert.deepEqual(beaconAt(now - 1, now), { until: now - 1, brightness: 0, daysLeft: 0 });
 });
 
@@ -46,7 +46,7 @@ test("relighting asks for a full life for a claim, and nothing else", async () =
   const server = { getAccount: async () => new Account(PAYER, "1"), prepareTransaction: async (tx: unknown) => tx } as unknown as rpc.Server;
   const tx = await relight(server, Networks.TESTNET, PAYER, CONTRACT, { x: 1, y: -3 });
   assert.equal(tx.operations.length, 1);
-  assert.deepEqual([tx.operations[0].type, (tx.operations[0] as { extendTo: number }).extendTo], ["extendFootprintTtl", FULL_LIFE - 1]);
+  assert.deepEqual([tx.operations[0].type, (tx.operations[0] as { extendTo: number }).extendTo], ["extendFootprintTtl", FULL_LIFE]);
   const bytes = hex(tx.toEnvelope().toXDR());
   assert.ok(bytes.includes(hex(claimKey(CONTRACT, 1, -3).toXDR())));
 });

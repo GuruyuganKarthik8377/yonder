@@ -119,7 +119,7 @@ export const REFUSALS: Record<number, string> = {
   3: "This hunt does not exist. Check the link.",
   4: "The prize or the number of winners is not allowed.",
   5: "Use letters, numbers, spaces and dashes only, and keep it short.",
-  6: "A hunt must end in the future, within 90 days.",
+  6: "A hunt must end in the future, within 30 days.",
   7: "This hunt has ended.",
   8: "This hunt is still running.",
   9: "You are already in this hunt.",
