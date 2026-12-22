@@ -10,11 +10,13 @@ A star hunt that gets people onto Stellar. **Work in progress** for Stellar Hack
   - **Claim a star.** The first to claim it is its discoverer for good. `star(x, y)` works out
     any star on the spot, so anyone can check the galaxy against the chain.
   - **Star hunts.** An organiser locks prizes in the contract and shares a clue. Each finder is
-    paid at once, and after the end the unwon prizes go back to the organiser.
+    paid at once, and after the end the unwon prizes go back to the organiser. A hunt
+    can be open to everyone, or only to players who already hold certificates.
   - **Certificates of discovery.** Every claim is also a non-fungible token
     ([SEP-50](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0050.md)) that
     cannot be sold or moved. The contract draws the picture from the star's own colours and
-    planets, so no image is hosted anywhere.
+    planets, so no image is hosted anywhere. Its frame shows how rare the star is, from Common to
+    Legendary: about 1 star in 100,000.
 
 ![A sample certificate, drawn by the contract](docs/certificate.svg)
 

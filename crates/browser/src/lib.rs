@@ -109,7 +109,7 @@ pub extern "C" fn angle(x: i32, y: i32, i: i32, ledger: u32) -> i32 {
 
 /// Writes a label as character codes and returns the count. `list` is 0 for
 /// class letters, 1 for class descriptions, 2 for class colours, 3 for planet
-/// descriptions and 4 for planet colours.
+/// descriptions, 4 for planet colours and 5 for class rarities.
 #[no_mangle]
 pub extern "C" fn label(list: i32, i: i32) -> i32 {
     let i = i as usize;
@@ -121,6 +121,7 @@ pub extern "C" fn label(list: i32, i: i32) -> i32 {
         2 => class.map(|c| c.color()),
         3 => planet.map(|p| p.kind()),
         4 => planet.map(|p| p.color()),
+        5 => class.map(|c| c.rarity()),
         _ => None,
     };
     fill(|put| text(put, found.unwrap_or_default()))

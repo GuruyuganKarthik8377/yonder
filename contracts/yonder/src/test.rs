@@ -59,6 +59,7 @@ impl World {
             prize: 100,
             places: 2,
             ends_at: START + HOUR,
+            min_stars: 0,
         }
     }
 
@@ -196,6 +197,8 @@ fn every_claim_is_a_certificate() {
     let traits = json["attributes"].as_array().unwrap();
     let value = |name| &traits.iter().find(|t| t["trait_type"] == name).unwrap()["value"];
     assert_eq!((value("Class"), value("X")), (&"G0".into(), &41213.into()));
+    assert_eq!(value("Rarity"), "Uncommon");
+    assert!(svg.contains(">Uncommon<"));
     assert_eq!((value("Planets"), value("Points")), (&8.into(), &13.into()));
     assert!(svg.contains("CERTIFICATE OF DISCOVERY") && svg.contains(">Giaryy<"));
 
@@ -239,7 +242,8 @@ fn every_kind_of_star_gets_a_valid_certificate() {
     let (mut seen, mut most, mut longest) = (std::collections::BTreeSet::new(), 0, 0);
     let corner = (-1_000_000..-999_900).flat_map(|x| (-1_000_000..-999_900).map(move |y| (x, y)));
     let middle = (-600..600).flat_map(|x| (-20..20).map(move |y| (x, y)));
-    for (x, y) in corner.chain(middle) {
+    let blue_giant = (-208, 1363);
+    for (x, y) in corner.chain(middle).chain([blue_giant]) {
         let Some(s) = cosmos::system_at(x.into(), y.into()) else {
             continue;
         };
@@ -257,6 +261,12 @@ fn every_kind_of_star_gets_a_valid_certificate() {
         most = most.max(svg.len());
         longest = longest.max(uri.len());
     }
+    assert!(seen.iter().any(|(class, _)| *class == cosmos::Class::O));
+    let (_, svg) = open_certificate(
+        &w.yonder
+            .token_uri(&w.yonder.claim_of(&-208, &1363).unwrap().id),
+    );
+    assert!(svg.contains(">Takux<") && svg.contains(">Legendary<"));
     assert!(seen.len() > 30, "only {} kinds of star", seen.len());
     std::println!(
         "{} kinds, largest picture {most}, longest uri {longest}",
@@ -431,6 +441,22 @@ fn a_hunt_needs_sensible_rules() {
     rules.prize = 0;
     let id = w.yonder.create_hunt(&w.organiser, &rules);
     let ana = w.joined(id, "Ana");
+    assert_eq!(w.yonder.solve(&id, &ana, &w.sign(&w.key, id, &ana)), 1);
+}
+
+#[test]
+fn some_hunts_are_for_certificate_holders() {
+    let w = World::new();
+    let mut rules = w.rules();
+    rules.min_stars = 2;
+    let id = w.yonder.create_hunt(&w.organiser, &rules);
+    let ana = Address::generate(&w.env);
+    let join = || w.yonder.try_join(&id, &ana, &w.text("Ana"));
+    assert_eq!(join(), Err(Ok(Error::NotEnoughStars)));
+    w.yonder.claim(&ana, &1, &3);
+    assert_eq!(join(), Err(Ok(Error::NotEnoughStars)));
+    w.yonder.claim(&ana, &21, &3);
+    assert_eq!(join(), Ok(Ok(())));
     assert_eq!(w.yonder.solve(&id, &ana, &w.sign(&w.key, id, &ana)), 1);
 }
 

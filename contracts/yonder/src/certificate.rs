@@ -4,6 +4,7 @@
 //! nothing extra and can never disagree with the claim. Its picture is drawn
 //! here, from the star's own colours and planets.
 
+use cosmos::Class;
 use soroban_sdk::{contractevent, Address, Env, String};
 
 use crate::error::Error;
@@ -55,6 +56,8 @@ fn describe<const N: usize>(
         .str(r#"","attributes":[{"trait_type":"Class","value":""#)
         .str(class.letter().encode_utf8(&mut [0; 4]))
         .num(s.star.subclass)
+        .str(r#""},{"trait_type":"Rarity","value":""#)
+        .str(class.rarity())
         .str(r#""}"#);
     let living = s.planets.iter().filter(|p| p.habitable()).count();
     for (label, value) in [
@@ -78,9 +81,12 @@ fn describe<const N: usize>(
 fn draw<const N: usize>(out: &mut Text<N>, found: &ClaimedStar, s: &cosmos::System) {
     const SUN_Y: i64 = 118;
     let sun = s.star.class.color();
+    let frame = frame_color(s.star.class);
     out.str("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 400' font-family='Georgia,serif' text-anchor='middle'>")
         .str("<rect width='640' height='400' fill='#070912'/>")
-        .str("<rect x='12' y='12' width='616' height='376' rx='8' fill='none' stroke='#ffd479'/>");
+        .str("<rect x='12' y='12' width='616' height='376' rx='8' fill='none' stroke='")
+        .str(frame)
+        .str("'/>");
 
     // Orbits and planets, evenly spaced: this is a portrait, not a map.
     out.str("<clipPath id='c'><path d='M13 13h614v210H13z'/></clipPath><g clip-path='url(#c)'>");
@@ -119,10 +125,15 @@ fn draw<const N: usize>(out: &mut Text<N>, found: &ClaimedStar, s: &cosmos::Syst
     let title = Line {
         y: 252,
         size: 12,
-        color: "#ffd479",
+        color: frame,
         spacing: 4,
     };
     title.open(out).str("CERTIFICATE OF DISCOVERY</text>");
+    out.str("<text x='606' y='42' font-size='13' text-anchor='end' fill='")
+        .str(frame)
+        .str("'>")
+        .str(s.star.class.rarity())
+        .str("</text>");
     let name = Line {
         y: 298,
         size: 40,
@@ -167,6 +178,17 @@ fn draw<const N: usize>(out: &mut Text<N>, found: &ClaimedStar, s: &cosmos::Syst
         .str("Stellar ledger ")
         .num(found.claim.ledger.into())
         .str("</text></svg>");
+}
+
+/// The rarer the star, the brighter the frame.
+fn frame_color(class: Class) -> &'static str {
+    match class {
+        Class::O => "#ffd479",
+        Class::B => "#c08bff",
+        Class::A => "#4fa8ff",
+        Class::F | Class::G => "#3ddc84",
+        Class::K | Class::M => "#8a93a8",
+    }
 }
 
 /// A centred line of text on the card.

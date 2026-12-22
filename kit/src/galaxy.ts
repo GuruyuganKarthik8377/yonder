@@ -9,6 +9,8 @@ export interface Star {
   color: string;
   /** Such as "yellow dwarf". */
   kind: string;
+  /** "Common", "Uncommon", "Rare", "Epic" or "Legendary". */
+  rarity: string;
   tempK: number;
   massMS: number;
   lumMS: number;
@@ -74,13 +76,13 @@ interface Exports {
 
 export class Galaxy {
   #wasm: Exports;
-  #classes: { letter: string; kind: string; color: string }[];
+  #classes: { letter: string; kind: string; color: string; rarity: string }[];
   #planets: { kind: string; color: string }[];
 
   private constructor(wasm: Exports) {
     this.#wasm = wasm;
     const label = (list: number, i: number) => text(this.#read(wasm.label(list, i)));
-    this.#classes = Array.from({ length: 7 }, (_, i) => ({ letter: label(0, i), kind: label(1, i), color: label(2, i) }));
+    this.#classes = Array.from({ length: 7 }, (_, i) => ({ letter: label(0, i), kind: label(1, i), color: label(2, i), rarity: label(5, i) }));
     this.#planets = PLANET_TYPES.map((_, i) => ({ kind: label(3, i), color: label(4, i) }));
   }
 
@@ -102,7 +104,7 @@ export class Galaxy {
     const n = this.#read(this.#wasm.system(x, y));
     if (!n.length) return null;
     const [cls, sub, tempK, massMS, lumMS, radiusMS, hzInnerMAU, hzOuterMAU, frostMAU, comet, beltMAU, count] = n;
-    const { letter, kind, color } = this.#classes[cls];
+    const { letter, kind, color, rarity } = this.#classes[cls];
     const planets = Array.from({ length: count }, (_, i): Planet => {
       const [type, orbitMAU, periodMDays, phaseMDeg, radiusCE, rings, moons, inHabitable, habitable] = n.subarray(12 + i * 9);
       const { kind, color } = this.#planets[type];
@@ -113,7 +115,7 @@ export class Galaxy {
     });
     return {
       x, y, name: text(n.subarray(12 + count * 9)),
-      star: { cls, spectral: letter + sub, color, kind, tempK, massMS, lumMS, radiusMS },
+      star: { cls, spectral: letter + sub, color, kind, rarity, tempK, massMS, lumMS, radiusMS },
       planets, hzInnerMAU, hzOuterMAU, frostMAU, comet: !!comet, belt: beltMAU > 0, beltMAU,
     };
   }

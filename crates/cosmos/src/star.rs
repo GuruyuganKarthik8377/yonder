@@ -85,6 +85,19 @@ impl Class {
         CLASSES[self as usize].kind
     }
 
+    /// How special such a star is, from its real share of the galaxy: about 1
+    /// star in 100,000 is Legendary, 1 in 770 Epic, 1 in 170 Rare and 1 in 9
+    /// Uncommon.
+    pub const fn rarity(self) -> &'static str {
+        match self {
+            Class::O => "Legendary",
+            Class::B => "Epic",
+            Class::A => "Rare",
+            Class::F | Class::G => "Uncommon",
+            Class::K | Class::M => "Common",
+        }
+    }
+
     /// The colour to draw it in, such as "#fff4ea".
     pub const fn color(self) -> &'static str {
         CLASSES[self as usize].color

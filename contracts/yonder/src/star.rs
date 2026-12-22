@@ -19,6 +19,8 @@ pub struct StarInfo {
     pub subclass: u32,
     /// Such as "yellow dwarf".
     pub kind: String,
+    /// "Common" to "Legendary".
+    pub rarity: String,
     pub temp_k: i64,
     pub mass: i64,
     pub light: i64,
@@ -122,6 +124,7 @@ pub fn info(env: &Env, x: i32, y: i32) -> Option<StarInfo> {
         class: String::from_bytes(env, &[s.star.class.letter() as u8]),
         subclass: s.star.subclass as u32,
         kind: String::from_str(env, s.star.class.kind()),
+        rarity: String::from_str(env, s.star.class.rarity()),
         temp_k: s.star.temp_k,
         mass: s.star.mass_ms,
         light: s.star.lum_ms,

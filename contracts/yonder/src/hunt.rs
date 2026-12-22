@@ -24,6 +24,7 @@ use soroban_sdk::{
 };
 
 use crate::error::Error;
+use crate::star;
 use crate::store::{self, Key};
 
 const MAX_PLACES: u32 = 1000;
@@ -50,6 +51,9 @@ pub struct NewHunt {
     pub places: u32,
     /// When the hunt closes, in Unix seconds.
     pub ends_at: u64,
+    /// How many certificates of discovery a player needs to join. 0 lets
+    /// everyone in.
+    pub min_stars: u32,
 }
 
 #[contracttype]
@@ -174,6 +178,9 @@ pub fn join(env: &Env, id: u32, player: Address, nickname: String) -> Result<(),
     }
     if !plain(&nickname) {
         return Err(Error::BadText);
+    }
+    if star::pilot(env, &player).stars < hunt.rules.min_stars {
+        return Err(Error::NotEnoughStars);
     }
     let row = Player {
         address: player.clone(),

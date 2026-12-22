@@ -8,7 +8,7 @@ const galaxy = await Galaxy.load(readFileSync(new URL("../galaxy.wasm", import.m
 test("Phabou is Phabou", () => {
   const s = galaxy.systemAt(1, 3)!;
   assert.equal(s.name, "Phabou");
-  assert.deepEqual(s.star, { cls: 6, spectral: "M8", color: "#ffb07a", kind: "red dwarf", tempK: 2556, massMS: 122, lumMS: 2, radiusMS: 224 });
+  assert.deepEqual(s.star, { cls: 6, spectral: "M8", color: "#ffb07a", kind: "red dwarf", rarity: "Common", tempK: 2556, massMS: 122, lumMS: 2, radiusMS: 224 });
   assert.deepEqual([s.hzInnerMAU, s.hzOuterMAU, s.frostMAU, s.planets.length], [42, 61, 118, 3]);
   assert.deepEqual(s.planets[0], {
     letter: "b", type: "Barren", typeName: "Barren world", color: "#9a9a9a", orbitMAU: 15, periodMDays: 1921,

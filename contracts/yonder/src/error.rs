@@ -35,4 +35,6 @@ pub enum Error {
     NoCertificate = 14,
     /// A discovery belongs to whoever made it: certificates cannot be moved.
     NotTransferable = 15,
+    /// This hunt is for players who hold more certificates.
+    NotEnoughStars = 16,
 }
