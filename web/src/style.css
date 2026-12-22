@@ -284,6 +284,7 @@ body:is(.piloting, :not(.exploring)) .plabel__star { display: none; } /* over a 
 .m-close { font: 400 11px var(--para); letter-spacing: 0.3em; text-transform: uppercase; opacity: 0.7; }
 .m-close:hover { opacity: 1; }
 .log--dialog p { margin: 0 0 1em; }
+.log--dialog .address { overflow-wrap: anywhere; }
 .log--dialog .note { font-size: 0.8em; opacity: 0.75; }
 label.f { display: block; margin: 0 0 1em; }
 label.f span { display: block; font-size: 0.6em; letter-spacing: 0.3em; text-transform: uppercase; opacity: 0.7; margin-bottom: 0.4em; }
@@ -319,7 +320,12 @@ select.f option { background: #0b0d12; }
 
 /* ---------- phones ---------- */
 @media (max-width: 768px) {
-  .opening__header { bottom: calc(100lvh - 76svh); padding: 0 16px; }
+  .opening__header { bottom: 84px; padding: 0 16px; }
+  .opening__line { gap: 0.9em; letter-spacing: 0.4em; text-indent: 0.4em; white-space: nowrap; }
+  .opening__live { display: none; } /* the title and its buttons need the room */
+  .opening__more { gap: 1.6em; margin-top: 16px; }
+  .ship-hint, #coordTxt, #timeCtl { display: none !important; } /* the star's own links offer the lander */
+  .site-footer__link { white-space: nowrap; }
   .brand { height: 36px; top: 16px; left: 16px; gap: 9px; }
   .brand svg { width: 36px; height: 36px; }
   .brand__word { font-size: 12px; }

@@ -17,7 +17,11 @@ const FACT_NAMES: Record<Fact, string> = { cls: "Kind of star", worlds: "How man
 
 /** Keeps the star in the middle of what the panel leaves free. */
 function beside(helm: Helm, panel: HTMLElement) {
-  const fit = () => helm.stage.setPanel(innerWidth > 1000 ? panel.getBoundingClientRect().right : 0);
+  const fit = () => {
+    const { top, right } = panel.getBoundingClientRect(), wide = innerWidth > 1000;
+    helm.stage.setPanel(wide ? right : 0);
+    helm.stage.setFloor(wide ? 0 : innerHeight - top);
+  };
   new ResizeObserver(fit).observe(panel);
   addEventListener("resize", fit);
   helm.stage.onPick = (i) => void helm.stage.flyTo(i);
