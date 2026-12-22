@@ -8,21 +8,44 @@ use cosmos::Class;
 use soroban_sdk::{contractevent, Address, Env, String};
 
 use crate::error::Error;
-use crate::star::{self, ClaimedStar};
+use crate::star::{self, Claim};
 
 /// SEP-50's mint event.
 #[contractevent(data_format = "single-value")]
 pub struct Mint {
     #[topic]
     pub to: Address,
-    pub token_id: u32,
+    pub token_id: u64,
 }
 
-pub fn find(env: &Env, id: u32) -> Result<ClaimedStar, Error> {
-    star::claim_number(env, id).ok_or(Error::NoCertificate)
+/// A claimed star, as its certificate shows it.
+pub struct Found {
+    x: i32,
+    y: i32,
+    pub claim: Claim,
 }
 
-pub fn uri(env: &Env, id: u32) -> Result<String, Error> {
+/// The width of the galaxy, in cells.
+const SIDE: u64 = 2 * cosmos::MAX_COORD as u64 + 1;
+
+/// A star's token id: its place when the galaxy is read row by row. It needs no
+/// record of its own, and anyone can work it out.
+pub fn id(x: i32, y: i32) -> u64 {
+    let from_edge = |c: i32| (i64::from(c) + cosmos::MAX_COORD) as u64;
+    from_edge(y) * SIDE + from_edge(x)
+}
+
+pub fn find(env: &Env, id: u64) -> Result<Found, Error> {
+    if id >= SIDE * SIDE {
+        return Err(Error::NoCertificate);
+    }
+    let from_centre = |n: u64| (n as i64 - cosmos::MAX_COORD) as i32;
+    let (x, y) = (from_centre(id % SIDE), from_centre(id / SIDE));
+    let claim = star::claim_of(env, x, y).ok_or(Error::NoCertificate)?;
+    Ok(Found { x, y, claim })
+}
+
+pub fn uri(env: &Env, id: u64) -> Result<String, Error> {
     let found = find(env, id)?;
     let system = star::system(found.x, found.y).ok_or(Error::NoStar)?;
 
@@ -38,12 +61,7 @@ pub fn uri(env: &Env, id: u32) -> Result<String, Error> {
 
 /// SEP-50's metadata. No text here comes from a player, so nothing needs
 /// escaping.
-fn describe<const N: usize>(
-    out: &mut Text<N>,
-    found: &ClaimedStar,
-    s: &cosmos::System,
-    svg: &[u8],
-) {
+fn describe<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System, svg: &[u8]) {
     let class = s.star.class;
     out.str(r#"{"name":""#)
         .str(s.name.as_str())
@@ -78,7 +96,7 @@ fn describe<const N: usize>(
 }
 
 /// Draws a 640 x 400 card: the star at the left edge, its planets in order.
-fn draw<const N: usize>(out: &mut Text<N>, found: &ClaimedStar, s: &cosmos::System) {
+fn draw<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System) {
     const SUN_Y: i64 = 118;
     let sun = s.star.class.color();
     let frame = frame_color(s.star.class);

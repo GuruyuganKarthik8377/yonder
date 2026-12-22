@@ -28,6 +28,8 @@ use crate::star;
 use crate::store::{self, Key};
 
 const MAX_PLACES: u32 = 1000;
+/// Their addresses share one record, which Stellar limits to 64 KiB.
+const MAX_PLAYERS: u32 = 1000;
 const MAX_SECONDS: u64 = 90 * 24 * 60 * 60;
 const MAX_TITLE: u32 = 60;
 const MAX_CLUE: u32 = 280;
@@ -189,9 +191,12 @@ pub fn create(env: &Env, organiser: Address, rules: NewHunt) -> Result<u32, Erro
 pub fn join(env: &Env, id: u32, player: Address, nickname: String) -> Result<(), Error> {
     player.require_auth();
     let mut hunt = open(env, id)?;
-    let seat = Key::Seat(id, player.clone());
-    if store::has(env, &seat) {
+    let key = Key::Player(id, player.clone());
+    if store::has(env, &key) {
         return Err(Error::AlreadyJoined);
+    }
+    if hunt.players >= MAX_PLAYERS {
+        return Err(Error::HuntFull);
     }
     if !plain(&nickname) {
         return Err(Error::BadText);
@@ -206,8 +211,10 @@ pub fn join(env: &Env, id: u32, player: Address, nickname: String) -> Result<(),
         place: 0,
         solved_at: 0,
     };
-    store::set(env, &Key::Player(id, hunt.players), &row);
-    store::set(env, &seat, &hunt.players);
+    store::set(env, &key, &row);
+    let mut crew = crew(env, id);
+    crew.push_back(player.clone());
+    store::set(env, &Key::Crew(id), &crew);
     hunt.players += 1;
     store::set(env, &Key::Hunt(id), &hunt);
     Joined {
@@ -221,8 +228,7 @@ pub fn join(env: &Env, id: u32, player: Address, nickname: String) -> Result<(),
 pub fn solve(env: &Env, id: u32, player: Address, signature: BytesN<64>) -> Result<u32, Error> {
     player.require_auth();
     let mut hunt = open(env, id)?;
-    let seat: u32 = store::get(env, &Key::Seat(id, player.clone())).ok_or(Error::NotJoined)?;
-    let row_key = Key::Player(id, seat);
+    let row_key = Key::Player(id, player.clone());
     let mut row: Player = store::get(env, &row_key).ok_or(Error::NotJoined)?;
     if row.place != 0 {
         return Err(Error::AlreadySolved);
@@ -338,10 +344,14 @@ pub fn count(env: &Env) -> u32 {
     store::count(env, &Key::HuntCount)
 }
 
+fn crew(env: &Env, id: u32) -> Vec<Address> {
+    store::get(env, &Key::Crew(id)).unwrap_or_else(|| Vec::new(env))
+}
+
 pub fn players(env: &Env, id: u32, start: u32, limit: u32) -> Vec<Player> {
-    let len = get(env, id).map_or(0, |h| h.players);
-    store::page(env, len, start, limit, |n| {
-        store::get(env, &Key::Player(id, n))
+    let crew = crew(env, id);
+    store::page(env, crew.len(), start, limit, |n| {
+        store::get(env, &Key::Player(id, crew.get(n)?))
     })
 }
 

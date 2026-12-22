@@ -22,7 +22,7 @@ mod test;
 
 pub use error::Error;
 pub use hunt::{Hint, Hunt, NewHunt, Place, Player};
-pub use star::{Claim, ClaimedStar, Pilot, PlanetInfo, StarInfo};
+pub use star::{Claim, Pilot, PlanetInfo, StarInfo};
 
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, String, Vec};
 
@@ -57,15 +57,6 @@ impl Yonder {
         star::pilot(&env, &pilot)
     }
 
-    pub fn claim_count(env: Env) -> u32 {
-        star::claim_count(&env)
-    }
-
-    /// Claimed stars in the order they were claimed, from number `start`.
-    pub fn claims(env: Env, start: u32, limit: u32) -> Vec<ClaimedStar> {
-        star::claims(&env, start, limit)
-    }
-
     // --- Certificates (SEP-50) -----------------------------------------------
 
     pub fn name(env: Env) -> String {
@@ -80,17 +71,22 @@ impl Yonder {
         star::pilot(&env, &owner).stars
     }
 
-    pub fn owner_of(env: Env, token_id: u32) -> Result<Address, Error> {
+    pub fn owner_of(env: Env, token_id: u64) -> Result<Address, Error> {
         Ok(certificate::find(&env, token_id)?.claim.pilot)
     }
 
+    /// The token id of the star at `(x, y)`, claimed or not.
+    pub fn token_id(x: i32, y: i32) -> u64 {
+        certificate::id(x, y)
+    }
+
     /// The certificate as a `data:` URI: a JSON file with its picture inside.
-    pub fn token_uri(env: Env, token_id: u32) -> Result<String, Error> {
+    pub fn token_uri(env: Env, token_id: u64) -> Result<String, Error> {
         certificate::uri(&env, token_id)
     }
 
     /// Always refused, like the other ways to move a certificate below.
-    pub fn transfer(_from: Address, _to: Address, _token_id: u32) -> Result<(), Error> {
+    pub fn transfer(_from: Address, _to: Address, _token_id: u64) -> Result<(), Error> {
         Err(Error::NotTransferable)
     }
 
@@ -98,7 +94,7 @@ impl Yonder {
         _spender: Address,
         _from: Address,
         _to: Address,
-        _token_id: u32,
+        _token_id: u64,
     ) -> Result<(), Error> {
         Err(Error::NotTransferable)
     }
@@ -106,7 +102,7 @@ impl Yonder {
     pub fn approve(
         _approver: Address,
         _approved: Address,
-        _token_id: u32,
+        _token_id: u64,
         _live_until_ledger: u32,
     ) -> Result<(), Error> {
         Err(Error::NotTransferable)
@@ -120,7 +116,7 @@ impl Yonder {
         Err(Error::NotTransferable)
     }
 
-    pub fn get_approved(env: Env, token_id: u32) -> Result<Option<Address>, Error> {
+    pub fn get_approved(env: Env, token_id: u64) -> Result<Option<Address>, Error> {
         certificate::find(&env, token_id).map(|_| None)
     }
 

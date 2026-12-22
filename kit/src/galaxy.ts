@@ -139,5 +139,8 @@ export class Galaxy {
   }
 }
 
+/** The token id of a star's certificate: the contract's token_id(). */
+export const certificateId = (x: number, y: number): bigint => BigInt(y + MAX_COORD) * BigInt(2 * MAX_COORD + 1) + BigInt(x + MAX_COORD);
+
 const inside = (c: number) => Number.isInteger(c) && Math.abs(c) <= MAX_COORD;
 const text = (codes: Float64Array) => String.fromCharCode(...codes);

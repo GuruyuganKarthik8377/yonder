@@ -39,4 +39,6 @@ pub enum Error {
     NotEnoughStars = 16,
     /// A hunt has room for 10 hints.
     TooManyHints = 17,
+    /// A hunt has room for 1000 players.
+    HuntFull = 18,
 }

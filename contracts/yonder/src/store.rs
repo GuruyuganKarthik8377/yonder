@@ -4,27 +4,27 @@ use soroban_sdk::{contracttype, Address, Env, IntoVal, TryFromVal, Val, Vec};
 
 use crate::PAGE;
 
+/// A transaction must name every record it touches before it runs. So a key
+/// never depends on a running count, or people acting in the same few seconds
+/// would all name the same next record and only one could succeed. The one
+/// exception is a hunt's number, because two organisers rarely start at once.
 #[contracttype]
 #[derive(Clone)]
 pub enum Key {
-    /// How many stars are claimed. Instance storage.
-    ClaimCount,
     /// How many hunts exist. Instance storage.
     HuntCount,
     /// The claim on the star at `(x, y)`.
     Claim(i32, i32),
-    /// The coordinates of claim number n.
-    ClaimAt(u32),
     Pilot(Address),
     Hunt(u32),
     /// Where a finished hunt's star was.
     Reveal(u32),
     /// The hints given during a hunt, oldest first.
     Hints(u32),
-    /// Player number n of a hunt.
-    Player(u32, u32),
-    /// A player's number in a hunt.
-    Seat(u32, Address),
+    /// The addresses of everyone in a hunt, in the order they joined.
+    Crew(u32),
+    /// One player in a hunt.
+    Player(u32, Address),
 }
 
 /// Ledgers close about every 5 seconds.

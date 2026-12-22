@@ -1,8 +1,9 @@
 // The real chain: reads records straight from Stellar's ledger, and sends
 // transactions signed in this browser.
 import { Account, Address, Asset, BASE_FEE, Contract, nativeToScVal, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import type { Keypair } from "@stellar/stellar-sdk";
+import type { Keypair, Transaction } from "@stellar/stellar-sdk";
 import { claimKey, recordKey } from "yonder-kit/beacon";
+import { certificateId } from "yonder-kit/galaxy";
 import { Refusal, spot } from "./chain.ts";
 import type { Chain, Hunt, Hunter, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 import type { NETWORK } from "./config.ts";
@@ -14,8 +15,14 @@ const text = (s: string) => ScVal.scvString(s);
 const who = (address: string) => new Address(address).toScVal();
 const bytes = (b: Uint8Array) => ScVal.scvBytes(b);
 
-/** Players per request: each needs one record, and 200 is Stellar's limit. */
-const PAGE = 190;
+/** Players per request: each has two records, and Stellar answers for 200. */
+const PAGE = 100;
+/** Room for about 90 more people in a hunt's crew list. */
+const SPARE_BYTES = 4096;
+/** In stroops; Stellar gives back what storage does not use. */
+const SPARE_FEE = 200_000;
+/** How often to try again when others got in first. */
+const TRIES = 5;
 
 export class Stellar implements Chain {
   readonly contract: string;
@@ -43,17 +50,16 @@ export class Stellar implements Chain {
 
   async snapshot(id: number): Promise<Snapshot | null> {
     const key = (name: string, ...rest: xdr.ScVal[]) => recordKey(this.contract, name, ...rest);
-    const [hunt, hints, reveal] = await this.#records([key("Hunt", u32(id)), key("Hints", u32(id)), key("Reveal", u32(id))]);
+    const [hunt, hints, reveal, addresses = []] = await this.#records(["Hunt", "Hints", "Reveal", "Crew"].map((name) => key(name, u32(id))));
     if (!hunt) return null;
     const crew: Hunter[] = [];
-    for (let from = 0; from < hunt.players; from += PAGE) {
-      const seats = Array.from({ length: Math.min(PAGE, hunt.players - from) }, (_, i) => key("Player", u32(id), u32(from + i)));
-      const players = (await this.#records(seats)).filter(Boolean);
-      const pilots = await this.#records(players.map((p) => key("Pilot", who(p.address))));
-      players.forEach((p, i) => crew.push({
-        address: p.address, nickname: p.nickname, joinedAt: Number(p.joined_at), place: p.place, solvedAt: Number(p.solved_at),
-        home: pilots[i]?.stars ? { x: pilots[i].x, y: pilots[i].y } : null,
-      }));
+    for (let from = 0; from < addresses.length; from += PAGE) {
+      const some: string[] = addresses.slice(from, from + PAGE);
+      const records = await this.#records([...some.map((a) => key("Player", u32(id), who(a))), ...some.map((a) => key("Pilot", who(a)))]);
+      some.forEach((address, i) => {
+        const [p, pilot] = [records[i], records[some.length + i]];
+        if (p) crew.push({ address, nickname: p.nickname, joinedAt: Number(p.joined_at), place: p.place, solvedAt: Number(p.solved_at), home: pilot?.stars ? { x: pilot.x, y: pilot.y } : null });
+      });
     }
     return {
       hunt: toHunt(id, hunt), crew,
@@ -68,11 +74,9 @@ export class Stellar implements Chain {
   }
 
   async certificate(star: Place): Promise<string | null> {
-    const [claim] = await this.#records([claimKey(this.contract, star.x, star.y)]);
-    if (!claim) return null;
     // Asking the contract to draw is free: the call is only simulated.
     const nobody = new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0");
-    const result = await this.#server.simulateTransaction(this.#build(nobody, "token_uri", u32(claim.id)));
+    const result = await this.#server.simulateTransaction(this.#build(nobody, "token_uri", nativeToScVal(certificateId(star.x, star.y), { type: "u64" })));
     if (!rpc.Api.isSimulationSuccess(result)) return null;
     const uri: string = scValToNative(result.result!.retval);
     return JSON.parse(atob(uri.slice(uri.indexOf(",") + 1))).image;
@@ -119,31 +123,47 @@ export class Stellar implements Chain {
       .build();
   }
 
+  /** Runs a call against the latest ledger, so that a refusal costs nothing, and
+   *  gives it the resources it needs. In a crowd the records it shares, such as a
+   *  hunt's crew list, may have grown by the time it lands, so it gets some room
+   *  to spare; without it, most of a room joining at once was turned away. */
+  async #prepare(draft: Transaction) {
+    const run = await this.#server.simulateTransaction(draft);
+    if (rpc.Api.isSimulationError(run)) throw refusal(run.error);
+    const { instructions, diskReadBytes, writeBytes } = run.transactionData.build().resources;
+    const fee = Math.ceil(Number(run.minResourceFee) * 1.3) + SPARE_FEE;
+    run.transactionData.setResources(Math.ceil(instructions * 1.4) + 500_000, diskReadBytes, writeBytes + SPARE_BYTES).setResourceFee(fee);
+    run.minResourceFee = String(fee);
+    return rpc.assembleTransaction(draft, run).build();
+  }
+
+  /** Sends a call and waits until it is in a ledger. In a crowd, another call can
+   *  change something between preparing and landing; then Stellar drops this one
+   *  whole, so it is safe to prepare it afresh and try again. */
   async #send(signer: Keypair, method: string, ...args: xdr.ScVal[]): Promise<Receipt & { value: unknown }> {
-    const draft = this.#build(await this.#server.getAccount(signer.publicKey()), method, ...args);
-    // Preparing runs the call first, so a refusal costs nothing.
-    const ready = await this.#server.prepareTransaction(draft).catch((e) => { throw refusal(e); });
-    ready.sign(signer);
     const start = performance.now();
-    let sent = await this.#server.sendTransaction(ready);
-    for (let tries = 0; sent.status === "TRY_AGAIN_LATER" && tries < 5; tries++) {
-      await new Promise((r) => setTimeout(r, 2000));
-      sent = await this.#server.sendTransaction(ready);
+    for (let left = TRIES; ; left--) {
+      const draft = this.#build(await this.#server.getAccount(signer.publicKey()), method, ...args);
+      const ready = await this.#prepare(draft);
+      ready.sign(signer);
+      const sent = await this.#server.sendTransaction(ready);
+      if (sent.status !== "ERROR" && sent.status !== "TRY_AGAIN_LATER") {
+        const done = await this.#server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 700 });
+        if (done.status === rpc.Api.GetTransactionStatus.SUCCESS)
+          return { hash: sent.hash, seconds: (performance.now() - start) / 1000, value: done.returnValue && scValToNative(done.returnValue) };
+        // Not known to have failed: sending it again could do it twice.
+        if (done.status !== rpc.Api.GetTransactionStatus.FAILED) throw new Refusal(0, "Stellar is taking longer than usual. Look again in a minute before you retry.");
+      }
+      if (left <= 1) throw new Refusal(0, "Stellar is very busy. Please try again.");
+      await new Promise((r) => setTimeout(r, 500 + Math.random() * 2500));
     }
-    if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") throw new Refusal(0, "Stellar is busy. Please try again.");
-    const done = await this.#server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 700 });
-    if (done.status === rpc.Api.GetTransactionStatus.SUCCESS)
-      return { hash: sent.hash, seconds: (performance.now() - start) / 1000, value: done.returnValue && scValToNative(done.returnValue) };
-    if (done.status === rpc.Api.GetTransactionStatus.FAILED) throw refusal(JSON.stringify(done.diagnosticEventsXdr ?? ""), "It did not go through: something changed at the last moment. Please try again.");
-    throw new Refusal(0, "Stellar is taking longer than usual. Look again in a minute before you retry.");
   }
 }
 
 /** Finds the contract's error number in whatever the network said. */
-function refusal(error: unknown, otherwise?: string): unknown {
+function refusal(error: unknown): unknown {
   const code = String((error as Error)?.message ?? error).match(/Error\(Contract, #(\d+)\)/)?.[1];
-  if (code) return new Refusal(Number(code));
-  return otherwise ? new Refusal(0, otherwise) : error;
+  return code ? new Refusal(Number(code)) : error;
 }
 
 /** A contract struct: a map whose keys are symbols in alphabetical order. */

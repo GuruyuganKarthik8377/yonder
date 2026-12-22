@@ -1,0 +1,77 @@
+// Plays a short hunt on Stellar's real test network with the code the site uses,
+// and prints how long each step takes and what it costs.
+//   VITE_CONTRACT=C... node test/live.ts [players]
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Keypair, rpc } from "@stellar/stellar-sdk";
+import { readBeacons, relight } from "yonder-kit/beacon";
+import { clue, matching, patchFor, say, suggest, survey } from "yonder-kit/clue";
+import { Galaxy } from "yonder-kit/galaxy";
+import { keyAt, lockFor, opens, sign } from "yonder-kit/hunt";
+import { NETWORK, XLM } from "../src/config.ts";
+import type { Receipt } from "../src/chain.ts";
+import { Refusal, spot } from "../src/chain.ts";
+import { Stellar } from "../src/stellar.ts";
+
+const contract = process.env.VITE_CONTRACT;
+assert.ok(contract, "set VITE_CONTRACT to the contract's address");
+const chain = new Stellar(NETWORK, contract), server = new rpc.Server(NETWORK.rpc);
+const galaxy = await Galaxy.load(readFileSync(new URL("../../kit/galaxy.wasm", import.meta.url)));
+
+async function fee(hash: string) {
+  const tx = await server.getTransaction(hash);
+  if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS) return NaN;
+  return Number(tx.resultXdr.feeCharged) / 1e7;
+}
+async function step<T extends Receipt>(name: string, work: Promise<T>): Promise<T> {
+  const start = performance.now(), done = await work;
+  console.log(`${name.padEnd(16)} ${((performance.now() - start) / 1000).toFixed(1).padStart(5)} s  ${(await fee(done.hash)).toFixed(4).padStart(12)} XLM`);
+  return done;
+}
+async function timed<T>(name: string, work: Promise<T>): Promise<T> {
+  const start = performance.now(), done = await work;
+  console.log(`${name.padEnd(16)} ${((performance.now() - start) / 1000).toFixed(1).padStart(5)} s`);
+  return done;
+}
+
+const organiser = Keypair.random(), ana = Keypair.random(), title = `Live test ${Date.now() % 100000}`;
+await timed("fund organiser", chain.fund(organiser.publicKey()));
+await timed("fund player", chain.fund(ana.publicKey()));
+const stars = survey(galaxy, await patchFor(organiser.publicKey(), title));
+const star = stars.find((s) => s.planets.length === 4)!, said = suggest(stars, star);
+const endsAt = Math.floor(Date.now() / 1000) + 55, terms = { organiser: organiser.publicKey(), title, endsAt };
+const lock = await lockFor(terms, star.x, star.y);
+const { id } = await step("create hunt", chain.createHunt(organiser, { title, clue: clue(say(star, said)), lock, prize: 5n * XLM, places: 2, endsAt, minStars: 0 }));
+
+await step("join", chain.join(ana, id, "Ana"));
+const home = stars.find((s) => s.planets.length === 8)!;
+await step("claim", chain.claim(ana, home));
+await step("hint", chain.hint(organiser, id, "Look for its rings"));
+await assert.rejects(chain.join(ana, id, "Ana"), (e) => e instanceof Refusal && e.code === 9);
+await assert.rejects(chain.claim(organiser, home), (e) => e instanceof Refusal && e.code === 2);
+
+const seen = await timed("read hunt", chain.snapshot(id));
+assert.deepEqual([seen!.hunt.title, seen!.hunt.places, seen!.hints[0].text, seen!.crew[0].nickname], [title, 2, "Look for its rings", "Ana"]);
+assert.deepEqual(seen!.crew[0].home, { x: home.x, y: home.y });
+assert.ok(matching(stars, say(star, said)).includes(star) && (await opens(terms, seen!.hunt.lock, star.x, star.y)));
+assert.deepEqual([...(await chain.claimed([home, star]))], [spot(home)]);
+assert.match((await timed("certificate", chain.certificate(home)))!, /^data:image\/svg\+xml;base64,/);
+
+const key = await keyAt(terms, star.x, star.y);
+await assert.rejects(chain.solve(ana, id, sign(key, contract, id, organiser.publicKey())), "a copied answer");
+const { place } = await step("solve", chain.solve(ana, id, sign(key, contract, id, ana.publicKey())));
+assert.equal(place, 1);
+
+const [beacon] = await readBeacons(server, contract, [home]);
+console.log(`beacon           ${beacon!.daysLeft.toFixed(1)} days left, brightness ${beacon!.brightness.toFixed(2)}`);
+const tx = await relight(server, NETWORK.passphrase, organiser.publicKey(), contract, home);
+tx.sign(organiser);
+const sent = await server.sendTransaction(tx), lit = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 700 });
+console.log(`relight          ${lit.status}  ${(await fee(sent.hash)).toFixed(4)} XLM, now ${(await readBeacons(server, contract, [home]))[0]!.daysLeft.toFixed(1)} days`);
+
+await new Promise((r) => setTimeout(r, Math.max(0, endsAt * 1000 - Date.now()) + 6000));
+await step("reveal", chain.reveal(organiser, id, star));
+await step("refund", chain.refund(organiser, id));
+const end = (await chain.snapshot(id))!;
+assert.deepEqual([end.revealed, end.hunt.refunded, end.crew[0].place], [{ x: star.x, y: star.y }, true, 1]);
+console.log("the whole hunt worked on Stellar");

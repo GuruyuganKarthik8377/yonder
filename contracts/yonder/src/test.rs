@@ -148,10 +148,6 @@ fn the_first_claim_is_for_good() {
             y: 33836
         }
     );
-    let list = w.yonder.claims(&0, &10);
-    assert_eq!((w.yonder.claim_count(), list.len()), (2, 2));
-    let last = list.get(1).unwrap();
-    assert_eq!((last.x, last.y, last.claim.pilot), (41213, 33836, ana));
 }
 
 #[test]
@@ -162,7 +158,6 @@ fn empty_space_cannot_be_claimed() {
     for (x, y) in [(empty, 0), (1_000_001, 0), (i32::MIN, i32::MAX)] {
         assert_eq!(w.yonder.try_claim(&pilot, &x, &y), Err(Ok(Error::NoStar)));
     }
-    assert_eq!(w.yonder.claim_count(), 0);
 }
 
 // --- Certificates ----------------------------------------------------------
@@ -185,16 +180,17 @@ fn open_certificate(uri: &String) -> (serde_json::Value, std::string::String) {
 fn every_claim_is_a_certificate() {
     let w = World::new();
     let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
-    assert_eq!(w.yonder.claim(&ana, &1, &3).id, 0);
-    assert_eq!(w.yonder.claim(&ben, &41213, &33836).id, 1);
+    w.yonder.claim(&ana, &1, &3);
+    w.yonder.claim(&ben, &41213, &33836);
+    let (phabou, giaryy) = (w.yonder.token_id(&1, &3), w.yonder.token_id(&41213, &33836));
     assert_eq!(
-        (w.yonder.owner_of(&0), w.yonder.owner_of(&1)),
+        (w.yonder.owner_of(&phabou), w.yonder.owner_of(&giaryy)),
         (ana.clone(), ben)
     );
     assert_eq!(w.yonder.balance(&ana), 1);
-    assert_eq!(w.yonder.get_approved(&0), None);
+    assert_eq!(w.yonder.get_approved(&phabou), None);
 
-    let (json, svg) = open_certificate(&w.yonder.token_uri(&1));
+    let (json, svg) = open_certificate(&w.yonder.token_uri(&giaryy));
     assert_eq!(json["name"], "Giaryy");
     let traits = json["attributes"].as_array().unwrap();
     let value = |name| &traits.iter().find(|t| t["trait_type"] == name).unwrap()["value"];
@@ -204,7 +200,11 @@ fn every_claim_is_a_certificate() {
     assert_eq!((value("Planets"), value("Points")), (&8.into(), &13.into()));
     assert!(svg.contains("CERTIFICATE OF DISCOVERY") && svg.contains(">Giaryy<"));
 
-    for missing in [2, u32::MAX] {
+    let last = 2_000_001u64 * 2_000_001 - 1;
+    assert_eq!(w.yonder.token_id(&-1_000_000, &-1_000_000), 0);
+    assert_eq!(w.yonder.token_id(&1_000_000, &1_000_000), last);
+    assert_eq!(phabou, 1_000_003 * 2_000_001 + 1_000_001);
+    for missing in [0, phabou + 1, last, last + 1, u64::MAX] {
         assert_eq!(
             w.yonder.try_owner_of(&missing),
             Err(Ok(Error::NoCertificate))
@@ -225,13 +225,14 @@ fn a_certificate_cannot_be_moved() {
     let w = World::new();
     let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
     w.yonder.claim(&ana, &1, &3);
+    let id = w.yonder.token_id(&1, &3);
     let refused = Err(Ok(Error::NotTransferable));
-    assert_eq!(w.yonder.try_transfer(&ana, &ben, &0), refused);
-    assert_eq!(w.yonder.try_transfer_from(&ben, &ana, &ben, &0), refused);
-    assert_eq!(w.yonder.try_approve(&ana, &ben, &0, &1000), refused);
+    assert_eq!(w.yonder.try_transfer(&ana, &ben, &id), refused);
+    assert_eq!(w.yonder.try_transfer_from(&ben, &ana, &ben, &id), refused);
+    assert_eq!(w.yonder.try_approve(&ana, &ben, &id, &1000), refused);
     assert_eq!(w.yonder.try_approve_for_all(&ana, &ben, &1000), refused);
     assert!(!w.yonder.is_approved_for_all(&ana, &ben));
-    assert_eq!(w.yonder.owner_of(&0), ana);
+    assert_eq!(w.yonder.owner_of(&id), ana);
 }
 
 /// The text buffers have fixed sizes, so draw many stars, including the biggest
@@ -255,7 +256,8 @@ fn every_kind_of_star_gets_a_valid_certificate() {
             continue;
         }
         w.env.cost_estimate().budget().reset_unlimited();
-        let id = w.yonder.claim(&ana, &x, &y).id;
+        w.yonder.claim(&ana, &x, &y);
+        let id = w.yonder.token_id(&x, &y);
         let uri = w.yonder.token_uri(&id);
         let (_, svg) = open_certificate(&uri);
         roxmltree::Document::parse(&svg).unwrap();
@@ -264,10 +266,7 @@ fn every_kind_of_star_gets_a_valid_certificate() {
         longest = longest.max(uri.len());
     }
     assert!(seen.iter().any(|(class, _)| *class == cosmos::Class::O));
-    let (_, svg) = open_certificate(
-        &w.yonder
-            .token_uri(&w.yonder.claim_of(&-208, &1363).unwrap().id),
-    );
+    let (_, svg) = open_certificate(&w.yonder.token_uri(&w.yonder.token_id(&-208, &1363)));
     assert!(svg.contains(">Takux<") && svg.contains(">Legendary<"));
     assert!(seen.len() > 30, "only {} kinds of star", seen.len());
     std::println!(
@@ -361,6 +360,42 @@ fn prizes_are_won_once_and_run_out() {
     assert_eq!([&ana, &ben, &cem].map(|p| w.balance(p)), [100, 100, 0]);
     w.wait(HOUR);
     assert_eq!(w.yonder.refund(&id), 0);
+}
+
+/// A transaction names the records it will touch before it runs. If Ben's depend
+/// on whether Ana got in first, only one of them can succeed in a busy moment:
+/// that once let 1 of 20 people join.
+#[test]
+fn people_acting_together_do_not_collide() {
+    let records_ben_makes = |ana_goes_first: bool| {
+        let w = World::new();
+        let id = w.hunt();
+        let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
+        let act = |who: &Address, name: &str, x| {
+            w.yonder.join(&id, who, &w.text(name));
+            w.yonder.claim(who, &x, &3);
+        };
+        let records = || -> std::collections::BTreeSet<std::string::String> {
+            w.env.as_contract(&w.yonder.address, || {
+                let all = w.env.storage().persistent().all();
+                all.keys()
+                    .iter()
+                    .map(|k| std::format!("{:?}", k.to_xdr(&w.env)))
+                    .collect()
+            })
+        };
+        // The first player also makes the hunt's crew list, so let someone else.
+        w.joined(id, "Zoe");
+        if ana_goes_first {
+            act(&ana, "Ana", 1);
+        }
+        let before = records();
+        act(&ben, "Ben", 21);
+        &records() - &before
+    };
+    let made = records_ben_makes(false);
+    assert_eq!(made.len(), 3); // his seat, his claim and his score
+    assert_eq!(made, records_ben_makes(true));
 }
 
 #[test]
@@ -549,10 +584,10 @@ fn the_star_is_revealed_after_the_end() {
 fn a_claim_starts_with_120_days_of_light() {
     let w = World::new();
     let pilot = Address::generate(&w.env);
-    let id = w.yonder.claim(&pilot, &1, &3).id;
+    w.yonder.claim(&pilot, &1, &3);
     w.env.as_contract(&w.yonder.address, || {
         let storage = w.env.storage().persistent();
-        for key in [Key::Claim(1, 3), Key::ClaimAt(id)] {
+        for key in [Key::Claim(1, 3), Key::Pilot(pilot.clone())] {
             assert_eq!(storage.get_ttl(&key), 120 * 17_280);
         }
     });
@@ -638,14 +673,12 @@ fn the_website_knows_the_storage_keys() {
         "0000001000000001000000020000000f0000000548696e74730000000000000300000002"
     );
     assert_eq!(
-        hex(Key::Player(2, 5)),
-        "0000001000000001000000030000000f00000006506c61796572000000000003000000020000000300000005"
+        hex(Key::Crew(2)),
+        "0000001000000001000000020000000f00000004437265770000000300000002"
     );
+    let seat = Key::Player(2, Address::from_string(&String::from_str(&env, player)));
+    assert_eq!(hex(seat), "0000001000000001000000030000000f00000006506c61796572000000000003000000020000001200000000000000008139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394");
     assert_eq!(hex(pilot), "0000001000000001000000020000000f0000000550696c6f740000000000001200000000000000008139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394");
-    assert_eq!(
-        hex(Key::ClaimAt(7)),
-        "0000001000000001000000020000000f00000007436c61696d4174000000000300000007"
-    );
 }
 
 // --- Cost ------------------------------------------------------------------
@@ -683,7 +716,7 @@ fn cost_of_each_call() {
     used("star, 8 planets");
     w.yonder.claim(&ana, &41213, &33836);
     used("claim");
-    w.yonder.token_uri(&0);
+    w.yonder.token_uri(&w.yonder.token_id(&41213, &33836));
     used("token_uri, 8 planets");
     let id = w.hunt();
     used("create_hunt");

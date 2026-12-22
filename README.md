@@ -9,14 +9,16 @@ pays each finder at once. At the end, everyone's stars join into the group's own
 It is for clubs, workshops and hackathons that want newcomers to make a first Stellar transaction,
 with no wallet to install and nothing to buy.
 
-**Work in progress** for Stellar Hacks: Full Orbit. The site has been played through against a
-stand-in chain; it has not run against Stellar's test network yet.
+**Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
+contract is on Stellar's test network
+([CDJ77A64...](https://stellar.expert/explorer/testnet/contract/CDJ77A6447NZPC7RR5SSJDSZFGR4UGXGMFARWXKJ6O7X2GZD2TJLT7UJ)),
+and the site plays whole hunts on it. The final copy is not deployed yet.
 
 ## What works today
 
 - **The universe** (`crates/cosmos`). Every star system is computed from its coordinates with
   integer maths, so nothing is stored.
-- **The contract** (`contracts/yonder`). Tested, not deployed yet:
+- **The contract** (`contracts/yonder`). Deployed as a test copy:
   - **Claim a star.** The first to claim it is its discoverer for good. `star(x, y)` works out
     any star on the spot, so anyone can check the galaxy against the chain.
   - **Star hunts.** An organiser locks prizes in the contract and shares a clue. Each finder is
@@ -102,10 +104,31 @@ cargo test -p yonder cost_of -- --ignored --nocapture
 
 Calls that change something use under 1% of Stellar's limit on instructions, and drawing a certificate under 4%.
 
+To play a real hunt on the test network, or send in a crowd:
+
+```sh
+cd web
+VITE_CONTRACT=C... node test/live.ts
+VITE_CONTRACT=C... node test/crowd.ts 60
+```
+
+On 22 December 2026, 60 test accounts on one connection joined, claimed and won at the same time.
+Every one succeeded: joining took 7 seconds for most and 13 for the slowest. These were scripted
+accounts, not people.
+
+## What it costs
+
+Nearly all of a transaction's cost is rent for storing its records. On 22 December 2026 the test
+network held more data than its target, which multiplies rent: joining cost about 200 test XLM and
+claiming about 190, out of the 10,000 a guest is given. The rent rate on the public network was
+about 2,800 times lower that day, which would put each at around 0.1 to 0.2 XLM. That is worked
+out from the network's settings, not measured.
+
 ## Upkeep
 
-Stellar archives contracts that are not renewed. Players never pay for this; whoever runs the
-contract renews it with `stellar contract extend`.
+Stellar archives contracts that are not renewed, after 7 days on the test network and 120 days on
+the public one. Players never pay for this; whoever runs the contract renews it with
+`stellar contract extend`.
 
 ## Where it comes from
 

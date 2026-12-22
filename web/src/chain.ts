@@ -95,6 +95,7 @@ export const REFUSALS: Record<number, string> = {
   15: "Certificates cannot be moved.",
   16: "This hunt is for players with more certificates. Claim more stars first.",
   17: "This hunt has no room for more hints.",
+  18: "This hunt is full.",
 };
 
 /** An error whose message is fit to show as it is. */

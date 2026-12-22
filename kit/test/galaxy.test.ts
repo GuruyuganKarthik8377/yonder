@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { Galaxy, MAX_COORD } from "../src/galaxy.ts";
+import { certificateId, Galaxy, MAX_COORD } from "../src/galaxy.ts";
 
 const galaxy = await Galaxy.load(readFileSync(new URL("../galaxy.wasm", import.meta.url)));
 
@@ -40,6 +40,12 @@ test("an area lists exactly the stars that are there, up to the edge of the gala
 
 test("odd coordinates are empty space", () => {
   for (const [x, y] of [[1.5, 3], [NaN, 0], [MAX_COORD + 1, 0], [2 ** 32 + 1, 3]]) assert.equal(galaxy.systemAt(x, y), null);
+});
+
+test("certificates are numbered as in the contract", () => {
+  assert.equal(certificateId(-MAX_COORD, -MAX_COORD), 0n);
+  assert.equal(certificateId(MAX_COORD, MAX_COORD), 2_000_001n * 2_000_001n - 1n);
+  assert.equal(certificateId(1, 3), 1_000_003n * 2_000_001n + 1_000_001n);
 });
 
 test("planets move with the ledger", () => {

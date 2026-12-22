@@ -56,16 +56,6 @@ pub struct Claim {
     pub pilot: Address,
     pub ledger: u32,
     pub points: u32,
-    /// The claim's number, which is also its certificate's token id.
-    pub id: u32,
-}
-
-#[contracttype]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClaimedStar {
-    pub x: i32,
-    pub y: i32,
-    pub claim: Claim,
 }
 
 #[contracttype]
@@ -151,10 +141,8 @@ pub fn claim(env: &Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> 
         pilot: pilot.clone(),
         ledger: env.ledger().sequence(),
         points,
-        id: store::next(env, &Key::ClaimCount),
     };
     store::set(env, &key, &claim);
-    store::set(env, &Key::ClaimAt(claim.id), &(x, y));
 
     let mut stats = self::pilot(env, &pilot);
     stats.stars += 1;
@@ -164,7 +152,7 @@ pub fn claim(env: &Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> 
 
     certificate::Mint {
         to: pilot.clone(),
-        token_id: claim.id,
+        token_id: certificate::id(x, y),
     }
     .publish(env);
     Claimed {
@@ -183,20 +171,4 @@ pub fn claim_of(env: &Env, x: i32, y: i32) -> Option<Claim> {
 
 pub fn pilot(env: &Env, pilot: &Address) -> Pilot {
     store::get(env, &Key::Pilot(pilot.clone())).unwrap_or_default()
-}
-
-pub fn claim_count(env: &Env) -> u32 {
-    store::count(env, &Key::ClaimCount)
-}
-
-pub fn claims(env: &Env, start: u32, limit: u32) -> Vec<ClaimedStar> {
-    store::page(env, claim_count(env), start, limit, |n| {
-        claim_number(env, n)
-    })
-}
-
-pub fn claim_number(env: &Env, id: u32) -> Option<ClaimedStar> {
-    let (x, y) = store::get(env, &Key::ClaimAt(id))?;
-    let claim = claim_of(env, x, y)?;
-    Some(ClaimedStar { x, y, claim })
 }

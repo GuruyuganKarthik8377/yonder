@@ -37,8 +37,6 @@ const i32 = (n: number) => nativeToScVal(n, { type: "i32" });
 
 /** The ledger key of the claim on the star at (x, y). */
 export const claimKey = (contract: string, x: number, y: number) => recordKey(contract, "Claim", i32(x), i32(y));
-/** The ledger key of claim number `id`, which its certificate needs. */
-export const claimNumberKey = (contract: string, id: number) => recordKey(contract, "ClaimAt", nativeToScVal(id, { type: "u32" }));
 
 /** Reads beacons in one request, in the order given; null for a star nobody has
  *  claimed, or whose record is archived. At most 200 stars. */
@@ -53,10 +51,10 @@ export async function readBeacons(server: rpc.Server, contract: string, stars: {
 }
 
 /** A transaction, ready to sign, that gives a claim its full life again. */
-export async function relight(server: rpc.Server, passphrase: string, payer: string, contract: string, star: { x: number; y: number; id: number }): Promise<Transaction> {
+export async function relight(server: rpc.Server, passphrase: string, payer: string, contract: string, star: { x: number; y: number }): Promise<Transaction> {
   const tx = new TransactionBuilder(await server.getAccount(payer), { fee: "100", networkPassphrase: passphrase })
     .addOperation(Operation.extendFootprintTtl({ extendTo: FULL_LIFE - 1 }))
-    .setSorobanData(new SorobanDataBuilder().setReadOnly([claimKey(contract, star.x, star.y), claimNumberKey(contract, star.id)]).build())
+    .setSorobanData(new SorobanDataBuilder().setReadOnly([claimKey(contract, star.x, star.y)]).build())
     .setTimeout(60)
     .build();
   return server.prepareTransaction(tx);
