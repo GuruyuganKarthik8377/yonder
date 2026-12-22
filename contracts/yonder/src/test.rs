@@ -143,7 +143,9 @@ fn the_first_claim_is_for_good() {
         w.yonder.pilot(&ana),
         Pilot {
             stars: 2,
-            points: 14
+            points: 14,
+            x: 41213,
+            y: 33836
         }
     );
     let list = w.yonder.claims(&0, &10);
@@ -461,6 +463,35 @@ fn some_hunts_are_for_certificate_holders() {
 }
 
 #[test]
+fn an_organiser_can_help_while_the_hunt_runs() {
+    let w = World::new();
+    let id = w.hunt();
+    assert_eq!(w.yonder.hints(&id).len(), 0);
+    let hint = |s: &str| w.yonder.try_hint(&id, &w.text(s));
+    w.wait(60);
+    assert_eq!(hint("A comet is falling towards it"), Ok(Ok(())));
+    assert_eq!(hint(""), Err(Ok(Error::BadText)));
+    assert_eq!(hint(&"x".repeat(141)), Err(Ok(Error::BadText)));
+    for _ in 1..10 {
+        assert_eq!(hint(&"x".repeat(140)), Ok(Ok(())));
+    }
+    assert_eq!(hint("One more"), Err(Ok(Error::TooManyHints)));
+    let first = w.yonder.hints(&id).get(0).unwrap();
+    assert_eq!(first.at, START + 60);
+    assert_eq!(first.text, w.text("A comet is falling towards it"));
+
+    let next = w.hunt();
+    w.env.set_auths(&[]);
+    assert!(w.yonder.try_hint(&next, &w.text("Hi")).is_err());
+    w.env.mock_all_auths();
+    w.wait(HOUR);
+    let late = w.yonder.try_hint(&next, &w.text("Late"));
+    assert_eq!(late, Err(Ok(Error::HuntOver)));
+    let nowhere = w.yonder.try_hint(&99, &w.text("Hi"));
+    assert_eq!(nowhere, Err(Ok(Error::NoHunt)));
+}
+
+#[test]
 fn hunts_do_not_share_money() {
     let w = World::new();
     let (first, second) = (w.hunt(), w.hunt());
@@ -596,6 +627,21 @@ fn the_website_knows_the_storage_keys() {
         hex(Key::Claim(1, -3)),
         "0000001000000001000000030000000f00000005436c61696d000000000000040000000100000004fffffffd"
     );
+    let player = "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U";
+    let pilot = Key::Pilot(Address::from_string(&String::from_str(&env, player)));
+    assert_eq!(
+        hex(Key::Hunt(2)),
+        "0000001000000001000000020000000f0000000448756e740000000300000002"
+    );
+    assert_eq!(
+        hex(Key::Hints(2)),
+        "0000001000000001000000020000000f0000000548696e74730000000000000300000002"
+    );
+    assert_eq!(
+        hex(Key::Player(2, 5)),
+        "0000001000000001000000030000000f00000006506c61796572000000000003000000020000000300000005"
+    );
+    assert_eq!(hex(pilot), "0000001000000001000000020000000f0000000550696c6f740000000000001200000000000000008139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394");
     assert_eq!(
         hex(Key::ClaimAt(7)),
         "0000001000000001000000020000000f00000007436c61696d4174000000000300000007"
@@ -643,6 +689,8 @@ fn cost_of_each_call() {
     used("create_hunt");
     w.yonder.join(&id, &ana, &w.text("Ana"));
     used("join");
+    w.yonder.hint(&id, &w.text("A comet is falling towards it"));
+    used("hint");
     let answer = w.sign(&w.key, id, &ana);
     w.yonder.solve(&id, &ana, &answer);
     used("solve");

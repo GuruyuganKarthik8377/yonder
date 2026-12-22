@@ -21,7 +21,7 @@ mod store;
 mod test;
 
 pub use error::Error;
-pub use hunt::{Hunt, NewHunt, Place, Player};
+pub use hunt::{Hint, Hunt, NewHunt, Place, Player};
 pub use star::{Claim, ClaimedStar, Pilot, PlanetInfo, StarInfo};
 
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, String, Vec};
@@ -155,6 +155,16 @@ impl Yonder {
     /// The exact bytes `player` must sign to solve a hunt.
     pub fn answer(env: Env, hunt_id: u32, player: Address) -> Bytes {
         hunt::answer(&env, hunt_id, &player)
+    }
+
+    /// Gives everyone in a running hunt one more hint. Only the organiser can.
+    pub fn hint(env: Env, hunt_id: u32, text: String) -> Result<(), Error> {
+        hunt::hint(&env, hunt_id, text)
+    }
+
+    /// The hints given so far, oldest first.
+    pub fn hints(env: Env, hunt_id: u32) -> Vec<Hint> {
+        hunt::hints(&env, hunt_id)
     }
 
     /// After the end, sends the prizes nobody won back to the organiser. Anyone

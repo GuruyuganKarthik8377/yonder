@@ -73,6 +73,9 @@ pub struct ClaimedStar {
 pub struct Pilot {
     pub stars: u32,
     pub points: u32,
+    /// The latest star they claimed. It means nothing while `stars` is 0.
+    pub x: i32,
+    pub y: i32,
 }
 
 #[contractevent]
@@ -156,6 +159,7 @@ pub fn claim(env: &Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> 
     let mut stats = self::pilot(env, &pilot);
     stats.stars += 1;
     stats.points += points;
+    (stats.x, stats.y) = (x, y);
     store::set(env, &Key::Pilot(pilot.clone()), &stats);
 
     certificate::Mint {

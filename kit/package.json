@@ -9,6 +9,7 @@
     "./galaxy": "./src/galaxy.ts",
     "./hunt": "./src/hunt.ts",
     "./beacon": "./src/beacon.ts",
+    "./clue": "./src/clue.ts",
     "./galaxy.wasm": "./galaxy.wasm"
   },
   "scripts": {

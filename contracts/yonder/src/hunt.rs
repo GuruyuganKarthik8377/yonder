@@ -32,6 +32,8 @@ const MAX_SECONDS: u64 = 90 * 24 * 60 * 60;
 const MAX_TITLE: u32 = 60;
 const MAX_CLUE: u32 = 280;
 const MAX_NICKNAME: u32 = 20;
+const MAX_HINT: u32 = 140;
+const MAX_HINTS: u32 = 10;
 
 /// What an organiser chooses.
 #[contracttype]
@@ -67,6 +69,14 @@ pub struct Hunt {
     /// How many of them found the star.
     pub finders: u32,
     pub refunded: bool,
+}
+
+/// Extra help the organiser gives while a hunt runs.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub at: u64,
+    pub text: String,
 }
 
 /// Where an organiser says the star was. Check it against the hunt's lock.
@@ -116,6 +126,13 @@ pub struct Refunded {
     #[topic]
     pub hunt_id: u32,
     pub amount: i128,
+}
+
+#[contractevent]
+pub struct Hinted {
+    #[topic]
+    pub hunt_id: u32,
+    pub text: String,
 }
 
 #[contractevent]
@@ -269,6 +286,29 @@ pub fn refund(env: &Env, id: u32) -> Result<i128, Error> {
     }
     .publish(env);
     Ok(amount)
+}
+
+pub fn hint(env: &Env, id: u32, text: String) -> Result<(), Error> {
+    let hunt = open(env, id)?;
+    hunt.organiser.require_auth();
+    let mut all = hints(env, id);
+    if !fits(&text, MAX_HINT) {
+        return Err(Error::BadText);
+    }
+    if all.len() >= MAX_HINTS {
+        return Err(Error::TooManyHints);
+    }
+    all.push_back(Hint {
+        at: env.ledger().timestamp(),
+        text: text.clone(),
+    });
+    store::set(env, &Key::Hints(id), &all);
+    Hinted { hunt_id: id, text }.publish(env);
+    Ok(())
+}
+
+pub fn hints(env: &Env, id: u32) -> Vec<Hint> {
+    store::get(env, &Key::Hints(id)).unwrap_or_else(|| Vec::new(env))
 }
 
 /// The organiser may reveal again, to put a typing mistake right.

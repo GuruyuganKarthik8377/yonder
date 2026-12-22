@@ -37,4 +37,6 @@ pub enum Error {
     NotTransferable = 15,
     /// This hunt is for players who hold more certificates.
     NotEnoughStars = 16,
+    /// A hunt has room for 10 hints.
+    TooManyHints = 17,
 }
