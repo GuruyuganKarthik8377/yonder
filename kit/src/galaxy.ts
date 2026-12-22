@@ -1,0 +1,141 @@
+// The galaxy in the browser. galaxy.wasm is crates/cosmos, the same code the
+// contract runs, so a page can never disagree with the chain about a star.
+
+export interface Star {
+  /** 0 = O (hottest) to 6 = M (coolest). */
+  cls: number;
+  /** Such as "G2". */
+  spectral: string;
+  color: string;
+  /** Such as "yellow dwarf". */
+  kind: string;
+  tempK: number;
+  massMS: number;
+  lumMS: number;
+  radiusMS: number;
+}
+
+export interface Planet {
+  /** "b" for the innermost, as in real catalogues. */
+  letter: string;
+  type: (typeof PLANET_TYPES)[number];
+  /** Such as "Terran world". */
+  typeName: string;
+  color: string;
+  orbitMAU: number;
+  periodMDays: number;
+  phaseMDeg: number;
+  radiusCE: number;
+  rings: boolean;
+  moons: number;
+  inHabitable: boolean;
+  habitable: boolean;
+}
+
+export interface System {
+  x: number;
+  y: number;
+  name: string;
+  star: Star;
+  planets: Planet[];
+  hzInnerMAU: number;
+  hzOuterMAU: number;
+  frostMAU: number;
+  comet: boolean;
+  belt: boolean;
+  /** The asteroid belt's orbit; 0 without one. */
+  beltMAU: number;
+}
+
+export interface StarPoint {
+  x: number;
+  y: number;
+  cls: number;
+}
+
+/** In the order of the Rust enum. */
+export const PLANET_TYPES = [
+  "Molten", "Barren", "Greenhouse", "Desert", "Terran", "Ocean", "Frozen", "GasGiant", "IceGiant", "Dwarf",
+] as const;
+
+/** Coordinates run from -MAX_COORD to MAX_COORD. */
+export const MAX_COORD = 1_000_000;
+
+const ROW = 1024; // the most cells one call to row() scans
+
+interface Exports {
+  memory: WebAssembly.Memory;
+  buffer(): number;
+  system(x: number, y: number): number;
+  row(x0: number, y: number, width: number): number;
+  angle(x: number, y: number, i: number, ledger: number): number;
+  label(list: number, i: number): number;
+}
+
+export class Galaxy {
+  #wasm: Exports;
+  #classes: { letter: string; kind: string; color: string }[];
+  #planets: { kind: string; color: string }[];
+
+  private constructor(wasm: Exports) {
+    this.#wasm = wasm;
+    const label = (list: number, i: number) => text(this.#read(wasm.label(list, i)));
+    this.#classes = Array.from({ length: 7 }, (_, i) => ({ letter: label(0, i), kind: label(1, i), color: label(2, i) }));
+    this.#planets = PLANET_TYPES.map((_, i) => ({ kind: label(3, i), color: label(4, i) }));
+  }
+
+  /** From the bytes of galaxy.wasm, or a fetch() of it. */
+  static async load(source: BufferSource | Response | Promise<Response>): Promise<Galaxy> {
+    const input = await source;
+    const bytes = input instanceof Response ? await input.arrayBuffer() : input;
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new Galaxy(instance.exports as unknown as Exports);
+  }
+
+  #read(count: number): Float64Array {
+    return new Float64Array(this.#wasm.memory.buffer, this.#wasm.buffer(), count);
+  }
+
+  /** The star system at (x, y), or null for empty space. */
+  systemAt(x: number, y: number): System | null {
+    if (!inside(x) || !inside(y)) return null;
+    const n = this.#read(this.#wasm.system(x, y));
+    if (!n.length) return null;
+    const [cls, sub, tempK, massMS, lumMS, radiusMS, hzInnerMAU, hzOuterMAU, frostMAU, comet, beltMAU, count] = n;
+    const { letter, kind, color } = this.#classes[cls];
+    const planets = Array.from({ length: count }, (_, i): Planet => {
+      const [type, orbitMAU, periodMDays, phaseMDeg, radiusCE, rings, moons, inHabitable, habitable] = n.subarray(12 + i * 9);
+      const { kind, color } = this.#planets[type];
+      return {
+        letter: "bcdefghi"[i], type: PLANET_TYPES[type], typeName: kind[0].toUpperCase() + kind.slice(1), color,
+        orbitMAU, periodMDays, phaseMDeg, radiusCE, rings: !!rings, moons, inHabitable: !!inHabitable, habitable: !!habitable,
+      };
+    });
+    return {
+      x, y, name: text(n.subarray(12 + count * 9)),
+      star: { cls, spectral: letter + sub, color, kind, tempK, massMS, lumMS, radiusMS },
+      planets, hzInnerMAU, hzOuterMAU, frostMAU, comet: !!comet, belt: beltMAU > 0, beltMAU,
+    };
+  }
+
+  /** The stars in the w x h cells whose lowest corner is (x0, y0), row by row. */
+  areaStars(x0: number, y0: number, w: number, h: number): StarPoint[] {
+    const out: StarPoint[] = [];
+    const [left, right] = [Math.max(x0, -MAX_COORD), Math.min(x0 + w, MAX_COORD + 1)];
+    const [low, high] = [Math.max(y0, -MAX_COORD), Math.min(y0 + h, MAX_COORD + 1)];
+    for (let y = low; y < high; y++)
+      for (let x = left; x < right; x += ROW) {
+        const n = this.#read(this.#wasm.row(x, y, Math.min(ROW, right - x)));
+        for (let i = 0; i < n.length; i += 3) out.push({ x: n[i], y: n[i + 1], cls: n[i + 2] });
+      }
+    return out;
+  }
+
+  /** Where planet i is on its orbit at a whole ledger, in thousandths of a degree. */
+  planetAngle(x: number, y: number, i: number, ledger: number): number {
+    return Math.max(0, this.#wasm.angle(x, y, i, ledger));
+  }
+}
+
+const inside = (c: number) => Number.isInteger(c) && Math.abs(c) <= MAX_COORD;
+const text = (codes: Float64Array) => String.fromCharCode(...codes);

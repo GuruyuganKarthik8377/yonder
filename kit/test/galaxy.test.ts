@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { Galaxy, MAX_COORD } from "../src/galaxy.ts";
+
+const galaxy = await Galaxy.load(readFileSync(new URL("../galaxy.wasm", import.meta.url)));
+
+test("Phabou is Phabou", () => {
+  const s = galaxy.systemAt(1, 3)!;
+  assert.equal(s.name, "Phabou");
+  assert.deepEqual(s.star, { cls: 6, spectral: "M8", color: "#ffb07a", kind: "red dwarf", tempK: 2556, massMS: 122, lumMS: 2, radiusMS: 224 });
+  assert.deepEqual([s.hzInnerMAU, s.hzOuterMAU, s.frostMAU, s.planets.length], [42, 61, 118, 3]);
+  assert.deepEqual(s.planets[0], {
+    letter: "b", type: "Barren", typeName: "Barren world", color: "#9a9a9a", orbitMAU: 15, periodMDays: 1921,
+    phaseMDeg: 222248, radiusCE: 151, rings: false, moons: 1, inHabitable: false, habitable: false,
+  });
+});
+
+test("the other known stars are where they should be", () => {
+  for (const [x, y, name, spectral, planets] of [
+    [21, 3, "Routhzo", "M2", 5], [-7, -7, "Semla", "K7", 5], [-1000000, 999996, "Xiththaem", "M9", 3], [41213, 33836, "Giaryy", "G0", 8],
+  ] as const) {
+    const s = galaxy.systemAt(x, y)!;
+    assert.deepEqual([s.name, s.star.spectral, s.planets.length], [name, spectral, planets]);
+  }
+});
+
+test("an area lists exactly the stars that are there, up to the edge of the galaxy", () => {
+  for (const [x0, y0, w, h] of [[-20, -20, 40, 40], [MAX_COORD - 5, MAX_COORD - 5, 30, 30], [-MAX_COORD - 9, 0, 1100, 2]]) {
+    const listed = galaxy.areaStars(x0, y0, w, h);
+    const found = [];
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      const s = galaxy.systemAt(x, y);
+      if (s) found.push({ x, y, cls: s.star.cls });
+    }
+    assert.ok(listed.length > 0);
+    assert.deepEqual(listed, found);
+  }
+});
+
+test("odd coordinates are empty space", () => {
+  for (const [x, y] of [[1.5, 3], [NaN, 0], [MAX_COORD + 1, 0], [2 ** 32 + 1, 3]]) assert.equal(galaxy.systemAt(x, y), null);
+});
+
+test("planets move with the ledger", () => {
+  assert.equal(galaxy.planetAngle(1, 3, 0, 0), 222248);
+  const later = galaxy.planetAngle(1, 3, 2, 60_000_000);
+  assert.ok(later >= 0 && later < 360_000 && later !== galaxy.planetAngle(1, 3, 2, 60_000_001));
+});

@@ -21,7 +21,7 @@ mod store;
 mod test;
 
 pub use error::Error;
-pub use hunt::{Hunt, NewHunt, Player};
+pub use hunt::{Hunt, NewHunt, Place, Player};
 pub use star::{Claim, ClaimedStar, Pilot, PlanetInfo, StarInfo};
 
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, String, Vec};
@@ -161,6 +161,17 @@ impl Yonder {
     /// may call it: the money can only go one way. Returns the amount.
     pub fn refund(env: Env, hunt_id: u32) -> Result<i128, Error> {
         hunt::refund(&env, hunt_id)
+    }
+
+    /// After the end, the organiser publishes where the star was, so that anyone
+    /// can check that the hunt was fair.
+    pub fn reveal(env: Env, hunt_id: u32, x: i32, y: i32) -> Result<(), Error> {
+        hunt::reveal(&env, hunt_id, x, y)
+    }
+
+    /// Where the organiser says the star was, once they have said it.
+    pub fn revealed(env: Env, hunt_id: u32) -> Option<Place> {
+        hunt::revealed(&env, hunt_id)
     }
 
     pub fn hunt(env: Env, hunt_id: u32) -> Option<Hunt> {

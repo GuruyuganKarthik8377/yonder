@@ -12,3 +12,11 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release --target wasm32v1-none -p yonder
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: tools/galaxy.sh
+      - run: npm ci --ignore-scripts
+        working-directory: kit
+      - run: npm run check && npm test
+        working-directory: kit

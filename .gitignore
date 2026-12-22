@@ -5,3 +5,4 @@
 *.secret
 .env*
 test_snapshots/
+node_modules/

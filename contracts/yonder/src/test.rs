@@ -1,11 +1,13 @@
 extern crate std;
 
 use ed25519_dalek::{Signer, SigningKey};
-use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
+use soroban_sdk::testutils::{storage::Persistent as _, Address as _, Events as _, Ledger as _};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
+use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{Address, BytesN, Env, String};
 
-use crate::{Error, NewHunt, Pilot, Yonder, YonderClient, PAGE};
+use crate::store::Key;
+use crate::{Error, NewHunt, Pilot, Place, Yonder, YonderClient, PAGE};
 
 const START: u64 = 1_800_000_000;
 const HOUR: u64 = 3600;
@@ -465,6 +467,41 @@ fn nobody_can_act_for_someone_else() {
 }
 
 #[test]
+fn the_star_is_revealed_after_the_end() {
+    let w = World::new();
+    let id = w.hunt();
+    assert_eq!(w.yonder.revealed(&id), None);
+    let refused = |x, y, why| assert_eq!(w.yonder.try_reveal(&id, &x, &y), Err(Ok(why)));
+    refused(1, 3, Error::HuntStillOpen);
+    w.wait(HOUR);
+    refused(1_000_001, 0, Error::NoStar);
+    assert_eq!(w.yonder.try_reveal(&9, &1, &3), Err(Ok(Error::NoHunt)));
+    w.yonder.reveal(&id, &21, &3);
+    w.yonder.reveal(&id, &1, &3); // a correction
+    assert_eq!(w.yonder.revealed(&id), Some(Place { x: 1, y: 3 }));
+    assert_eq!(w.yonder.refund(&id), 200); // the two do not get in each other's way
+    assert!(w.yonder.revealed(&id).is_some());
+
+    w.env.set_auths(&[]);
+    assert!(w.yonder.try_reveal(&id, &21, &3).is_err());
+}
+
+/// The website shows a claimed star's beacon as bright as its record has life
+/// left on Stellar, so a claim must start with 120 days.
+#[test]
+fn a_claim_starts_with_120_days_of_light() {
+    let w = World::new();
+    let pilot = Address::generate(&w.env);
+    let id = w.yonder.claim(&pilot, &1, &3).id;
+    w.env.as_contract(&w.yonder.address, || {
+        let storage = w.env.storage().persistent();
+        for key in [Key::Claim(1, 3), Key::ClaimAt(id)] {
+            assert_eq!(storage.get_ttl(&key), 120 * 17_280);
+        }
+    });
+}
+
+#[test]
 fn lists_come_in_pages() {
     let w = World::new();
     let id = w.hunt();
@@ -477,6 +514,66 @@ fn lists_come_in_pages() {
     assert_eq!(rest.get(4).unwrap().nickname, w.text("p54"));
     assert_eq!(w.yonder.players(&id, &u32::MAX, &u32::MAX).len(), 0);
     assert_eq!(w.yonder.players(&9, &0, &10).len(), 0);
+}
+
+/// The browser code in `kit/` made this lock and signature for the star at
+/// (1, 3), and `kit/test/hunt.test.ts` checks that it still does. If either side
+/// changes, finders could no longer win.
+#[test]
+fn an_answer_made_by_the_website_wins() {
+    let hex =
+        |b: &[u8]| -> std::string::String { b.iter().map(|b| std::format!("{b:02x}")).collect() };
+    let unhex = |s: &str| -> std::vec::Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let address = |env: &Env, s| Address::from_string(&String::from_str(env, s));
+    let w = World::with(|env| {
+        let id = address(
+            env,
+            "CABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGCK3",
+        );
+        env.register_at(&id, Yonder, ())
+    });
+    let lock = "fb8eb9860998ca459339f0fb0c81edaed825dbcc9336d341c75ecbd821ef00b4";
+    let mut rules = w.rules();
+    rules.lock = BytesN::from_array(&w.env, &unhex(lock).try_into().unwrap());
+    rules.prize = 0; // this player's account has not opted in to the test asset
+    let id = w.yonder.create_hunt(&w.organiser, &rules);
+    let player = address(
+        &w.env,
+        "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+    );
+    w.yonder.join(&id, &player, &w.text("Ana"));
+
+    let message: std::vec::Vec<u8> = w.yonder.answer(&id, &player).iter().collect();
+    assert_eq!(hex(&message), "0000001000000001000000040000000f00000006796f6e64657200000000001200000001030303030303030303030303030303030303030303030303030303030303030300000003000000000000001200000000000000008139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394");
+    let signature = "aba13de409cedba60274ec896bd49c803ada65ee99f93e9f23f4f13309974e3de003c060f5fc71eccc3a5396df16bbafb62e9104da358a4fd82f64d523e71706";
+    let signature = BytesN::from_array(&w.env, &unhex(signature).try_into().unwrap());
+    assert_eq!(w.yonder.solve(&id, &player, &signature), 1);
+}
+
+/// The website looks these records up by key to read a beacon.
+#[test]
+fn the_website_knows_the_storage_keys() {
+    let env = Env::default();
+    let hex = |key: Key| -> std::string::String {
+        key.to_xdr(&env)
+            .iter()
+            .map(|b| std::format!("{b:02x}"))
+            .collect()
+    };
+    // The same values are in kit/test/beacon.test.ts.
+    assert_eq!(
+        hex(Key::Claim(1, -3)),
+        "0000001000000001000000030000000f00000005436c61696d000000000000040000000100000004fffffffd"
+    );
+    assert_eq!(
+        hex(Key::ClaimAt(7)),
+        "0000001000000001000000020000000f00000007436c61696d4174000000000300000007"
+    );
 }
 
 // --- Cost ------------------------------------------------------------------
@@ -531,4 +628,6 @@ fn cost_of_each_call() {
     w.wait(HOUR);
     w.yonder.refund(&id);
     used("refund");
+    w.yonder.reveal(&id, &1, &3);
+    used("reveal");
 }

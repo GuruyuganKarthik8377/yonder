@@ -76,6 +76,32 @@ pub struct System {
     pub planets: Planets,
 }
 
+impl System {
+    /// Reports whether a comet is falling towards the star. Decoration: about 3
+    /// systems in 10 have one.
+    pub fn has_comet(&self) -> bool {
+        noise(self.x, self.y, 720) % 10 < 3
+    }
+
+    /// The orbit of the asteroid belt, in milli-AU, for systems that have one:
+    /// it fills the widest gap between two planets.
+    pub fn belt_mau(&self) -> Option<i64> {
+        if noise(self.x, self.y, 710) % 10 >= 4 {
+            return None;
+        }
+        let (mut widest, mut orbit) = (179, None);
+        for gap in self.planets.windows(2) {
+            let (near, far) = (gap[0].orbit_mau, gap[1].orbit_mau);
+            let ratio = far * 100 / near;
+            if ratio > widest {
+                widest = ratio;
+                orbit = Some(isqrt((near * far) as u64));
+            }
+        }
+        orbit
+    }
+}
+
 /// Reports whether `(x, y)` lies inside the galaxy.
 pub const fn valid(x: i64, y: i64) -> bool {
     x >= -MAX_COORD && x <= MAX_COORD && y >= -MAX_COORD && y <= MAX_COORD

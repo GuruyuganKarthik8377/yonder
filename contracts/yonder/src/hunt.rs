@@ -11,6 +11,10 @@
 //! 3. The contract checks the signature against the lock. It never learns the
 //!    coordinates, and the answer works for that player in that hunt only.
 //!
+//! 4. After the end the organiser reveals the coordinates. The contract cannot
+//!    afford the slow step, so each visitor's browser checks that they open the
+//!    lock, and with it that the hunt could be won.
+//!
 //! What it cannot stop: a finder telling a friend, one person playing with
 //! several accounts, or an organiser winning their own hunt.
 
@@ -36,7 +40,9 @@ pub struct NewHunt {
     pub clue: String,
     /// The public key only someone at the hidden star can sign for.
     pub lock: BytesN<32>,
-    /// The asset the prizes are paid in.
+    /// The asset the prizes are paid in. XLM reaches any account. For others,
+    /// such as USDC, a finder's account must have opted in (a trustline) first,
+    /// or `solve` fails and they can try again.
     pub token: Address,
     /// The prize for each finder, in the asset's smallest unit. May be 0.
     pub prize: i128,
@@ -57,6 +63,14 @@ pub struct Hunt {
     /// How many of them found the star.
     pub finders: u32,
     pub refunded: bool,
+}
+
+/// Where an organiser says the star was. Check it against the hunt's lock.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
 }
 
 #[contracttype]
@@ -98,6 +112,14 @@ pub struct Refunded {
     #[topic]
     pub hunt_id: u32,
     pub amount: i128,
+}
+
+#[contractevent]
+pub struct Revealed {
+    #[topic]
+    pub hunt_id: u32,
+    pub x: i32,
+    pub y: i32,
 }
 
 pub fn create(env: &Env, organiser: Address, rules: NewHunt) -> Result<u32, Error> {
@@ -242,8 +264,27 @@ pub fn refund(env: &Env, id: u32) -> Result<i128, Error> {
     Ok(amount)
 }
 
+/// The organiser may reveal again, to put a typing mistake right.
+pub fn reveal(env: &Env, id: u32, x: i32, y: i32) -> Result<(), Error> {
+    let hunt = get(env, id).ok_or(Error::NoHunt)?;
+    hunt.organiser.require_auth();
+    if env.ledger().timestamp() < hunt.rules.ends_at {
+        return Err(Error::HuntStillOpen);
+    }
+    if !cosmos::exists(x.into(), y.into()) {
+        return Err(Error::NoStar);
+    }
+    store::set(env, &Key::Reveal(id), &Place { x, y });
+    Revealed { hunt_id: id, x, y }.publish(env);
+    Ok(())
+}
+
 pub fn get(env: &Env, id: u32) -> Option<Hunt> {
     store::get(env, &Key::Hunt(id))
+}
+
+pub fn revealed(env: &Env, id: u32) -> Option<Place> {
+    store::get(env, &Key::Reveal(id))
 }
 
 pub fn count(env: &Env) -> u32 {

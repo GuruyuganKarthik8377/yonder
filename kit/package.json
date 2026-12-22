@@ -1,0 +1,25 @@
+{
+  "name": "yonder-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "What a web page needs to play Yonder: the galaxy, hunts and beacons.",
+  "license": "MIT",
+  "exports": {
+    "./galaxy": "./src/galaxy.ts",
+    "./hunt": "./src/hunt.ts",
+    "./beacon": "./src/beacon.ts",
+    "./galaxy.wasm": "./galaxy.wasm"
+  },
+  "scripts": {
+    "check": "tsc",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

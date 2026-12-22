@@ -17,6 +17,8 @@ pub enum Key {
     ClaimAt(u32),
     Pilot(Address),
     Hunt(u32),
+    /// Where a finished hunt's star was.
+    Reveal(u32),
     /// Player number n of a hunt.
     Player(u32, u32),
     /// A player's number in a hunt.

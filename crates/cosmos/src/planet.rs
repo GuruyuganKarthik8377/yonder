@@ -30,6 +30,19 @@ pub enum PlanetType {
 }
 
 impl PlanetType {
+    pub const ALL: [PlanetType; 10] = [
+        Self::Molten,
+        Self::Barren,
+        Self::Greenhouse,
+        Self::Desert,
+        Self::Terran,
+        Self::Ocean,
+        Self::Frozen,
+        Self::GasGiant,
+        Self::IceGiant,
+        Self::Dwarf,
+    ];
+
     /// A plain description, such as "terran world".
     pub const fn kind(self) -> &'static str {
         match self {

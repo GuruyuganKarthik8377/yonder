@@ -65,6 +65,16 @@ const fn info(
 }
 
 impl Class {
+    pub const ALL: [Class; 7] = [
+        Self::O,
+        Self::B,
+        Self::A,
+        Self::F,
+        Self::G,
+        Self::K,
+        Self::M,
+    ];
+
     /// The class letter, as in "G".
     pub const fn letter(self) -> char {
         CLASSES[self as usize].letter
