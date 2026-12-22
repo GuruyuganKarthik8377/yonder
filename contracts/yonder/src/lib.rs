@@ -6,10 +6,13 @@
 //! - **Claims.** The first pilot to claim a star is its discoverer for good.
 //! - **Hunts.** An organiser hides prizes at a star and shares a clue. Whoever
 //!   finds the star is paid straight away; what nobody wins goes back.
+//! - **Certificates.** Every claim is also a non-fungible token (SEP-50) that
+//!   cannot be moved. The contract draws its picture, so nothing is hosted.
 //!
 //! There is no owner and no admin: nobody can change a claim or touch a prize.
 #![no_std]
 
+mod certificate;
 mod error;
 mod hunt;
 mod star;
@@ -61,6 +64,68 @@ impl Yonder {
     /// Claimed stars in the order they were claimed, from number `start`.
     pub fn claims(env: Env, start: u32, limit: u32) -> Vec<ClaimedStar> {
         star::claims(&env, start, limit)
+    }
+
+    // --- Certificates (SEP-50) -----------------------------------------------
+
+    pub fn name(env: Env) -> String {
+        String::from_str(&env, "Yonder Certificates of Discovery")
+    }
+
+    pub fn symbol(env: Env) -> String {
+        String::from_str(&env, "YONDER")
+    }
+
+    pub fn balance(env: Env, owner: Address) -> u32 {
+        star::pilot(&env, &owner).stars
+    }
+
+    pub fn owner_of(env: Env, token_id: u32) -> Result<Address, Error> {
+        Ok(certificate::find(&env, token_id)?.claim.pilot)
+    }
+
+    /// The certificate as a `data:` URI: a JSON file with its picture inside.
+    pub fn token_uri(env: Env, token_id: u32) -> Result<String, Error> {
+        certificate::uri(&env, token_id)
+    }
+
+    /// Always refused, like the other ways to move a certificate below.
+    pub fn transfer(_from: Address, _to: Address, _token_id: u32) -> Result<(), Error> {
+        Err(Error::NotTransferable)
+    }
+
+    pub fn transfer_from(
+        _spender: Address,
+        _from: Address,
+        _to: Address,
+        _token_id: u32,
+    ) -> Result<(), Error> {
+        Err(Error::NotTransferable)
+    }
+
+    pub fn approve(
+        _approver: Address,
+        _approved: Address,
+        _token_id: u32,
+        _live_until_ledger: u32,
+    ) -> Result<(), Error> {
+        Err(Error::NotTransferable)
+    }
+
+    pub fn approve_for_all(
+        _owner: Address,
+        _operator: Address,
+        _live_until_ledger: u32,
+    ) -> Result<(), Error> {
+        Err(Error::NotTransferable)
+    }
+
+    pub fn get_approved(env: Env, token_id: u32) -> Result<Option<Address>, Error> {
+        certificate::find(&env, token_id).map(|_| None)
+    }
+
+    pub fn is_approved_for_all(_owner: Address, _operator: Address) -> bool {
+        false
     }
 
     // --- Hunts ---------------------------------------------------------------

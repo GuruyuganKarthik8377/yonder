@@ -25,6 +25,7 @@ struct ClassInfo {
     mass_hot: i64,
     mass_cool: i64,
     kind: &'static str,
+    color: &'static str,
 }
 
 /// Frequencies follow observed stars (about 3 in 4 are red dwarfs), except that
@@ -32,13 +33,13 @@ struct ClassInfo {
 /// explorers can find one.
 #[rustfmt::skip]
 const CLASSES: [ClassInfo; 7] = [
-    info(Class::O, 'O', 10, (41_000, 31_000), (60_000, 16_000), "blue giant"),
-    info(Class::B, 'B', 1_300, (30_000, 10_500), (16_000, 2_100), "blue-white star"),
-    info(Class::A, 'A', 6_000, (10_000, 7_600), (2_100, 1_400), "white star"),
-    info(Class::F, 'F', 30_000, (7_500, 6_100), (1_400, 1_040), "yellow-white star"),
-    info(Class::G, 'G', 76_000, (6_000, 5_300), (1_040, 800), "yellow dwarf"),
-    info(Class::K, 'K', 121_000, (5_200, 3_900), (800, 450), "orange dwarf"),
-    info(Class::M, 'M', 765_690, (3_800, 2_400), (450, 80), "red dwarf"),
+    info(Class::O, 'O', 10, (41_000, 31_000), (60_000, 16_000), "blue giant", "#9bb0ff"),
+    info(Class::B, 'B', 1_300, (30_000, 10_500), (16_000, 2_100), "blue-white star", "#aabfff"),
+    info(Class::A, 'A', 6_000, (10_000, 7_600), (2_100, 1_400), "white star", "#cad7ff"),
+    info(Class::F, 'F', 30_000, (7_500, 6_100), (1_400, 1_040), "yellow-white star", "#f8f7ff"),
+    info(Class::G, 'G', 76_000, (6_000, 5_300), (1_040, 800), "yellow dwarf", "#fff4ea"),
+    info(Class::K, 'K', 121_000, (5_200, 3_900), (800, 450), "orange dwarf", "#ffd2a1"),
+    info(Class::M, 'M', 765_690, (3_800, 2_400), (450, 80), "red dwarf", "#ffb07a"),
 ];
 
 const fn info(
@@ -48,6 +49,7 @@ const fn info(
     temp: (i64, i64),
     mass: (i64, i64),
     kind: &'static str,
+    color: &'static str,
 ) -> ClassInfo {
     ClassInfo {
         class,
@@ -58,6 +60,7 @@ const fn info(
         mass_hot: mass.0,
         mass_cool: mass.1,
         kind,
+        color,
     }
 }
 
@@ -70,6 +73,11 @@ impl Class {
     /// A plain description, such as "yellow dwarf".
     pub const fn kind(self) -> &'static str {
         CLASSES[self as usize].kind
+    }
+
+    /// The colour to draw it in, such as "#fff4ea".
+    pub const fn color(self) -> &'static str {
+        CLASSES[self as usize].color
     }
 
     /// Draws a class by weight. It must be the first draw from the star's

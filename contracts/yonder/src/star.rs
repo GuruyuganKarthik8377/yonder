@@ -1,6 +1,7 @@
 use cosmos::Class;
 use soroban_sdk::{contractevent, contracttype, Address, Env, String, Vec};
 
+use crate::certificate;
 use crate::error::Error;
 use crate::store::{self, Key};
 
@@ -53,6 +54,8 @@ pub struct Claim {
     pub pilot: Address,
     pub ledger: u32,
     pub points: u32,
+    /// The claim's number, which is also its certificate's token id.
+    pub id: u32,
 }
 
 #[contracttype]
@@ -79,7 +82,7 @@ pub struct Claimed {
     pub points: u32,
 }
 
-fn system(x: i32, y: i32) -> Option<cosmos::System> {
+pub fn system(x: i32, y: i32) -> Option<cosmos::System> {
     cosmos::system_at(x.into(), y.into())
 }
 
@@ -142,16 +145,21 @@ pub fn claim(env: &Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> 
         pilot: pilot.clone(),
         ledger: env.ledger().sequence(),
         points,
+        id: store::next(env, &Key::ClaimCount),
     };
     store::set(env, &key, &claim);
-    let n = store::next(env, &Key::ClaimCount);
-    store::set(env, &Key::ClaimAt(n), &(x, y));
+    store::set(env, &Key::ClaimAt(claim.id), &(x, y));
 
     let mut stats = self::pilot(env, &pilot);
     stats.stars += 1;
     stats.points += points;
     store::set(env, &Key::Pilot(pilot.clone()), &stats);
 
+    certificate::Mint {
+        to: pilot.clone(),
+        token_id: claim.id,
+    }
+    .publish(env);
     Claimed {
         pilot,
         x,
@@ -176,8 +184,12 @@ pub fn claim_count(env: &Env) -> u32 {
 
 pub fn claims(env: &Env, start: u32, limit: u32) -> Vec<ClaimedStar> {
     store::page(env, claim_count(env), start, limit, |n| {
-        let (x, y) = store::get(env, &Key::ClaimAt(n))?;
-        let claim = claim_of(env, x, y)?;
-        Some(ClaimedStar { x, y, claim })
+        claim_number(env, n)
     })
+}
+
+pub fn claim_number(env: &Env, id: u32) -> Option<ClaimedStar> {
+    let (x, y) = store::get(env, &Key::ClaimAt(id))?;
+    let claim = claim_of(env, x, y)?;
+    Some(ClaimedStar { x, y, claim })
 }

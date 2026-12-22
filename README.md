@@ -11,6 +11,12 @@ A star hunt that gets people onto Stellar. **Work in progress** for Stellar Hack
     any star on the spot, so anyone can check the galaxy against the chain.
   - **Star hunts.** An organiser locks prizes in the contract and shares a clue. Each finder is
     paid at once, and after the end the unwon prizes go back to the organiser.
+  - **Certificates of discovery.** Every claim is also a non-fungible token
+    ([SEP-50](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0050.md)) that
+    cannot be sold or moved. The contract draws the picture from the star's own colours and
+    planets, so no image is hosted anywhere.
+
+![A sample certificate, drawn by the contract](docs/certificate.svg)
 
 There is no owner and no admin key. Not built yet: the website.
 
@@ -45,7 +51,7 @@ stellar contract build
 cargo test -p yonder cost_of -- --ignored --nocapture
 ```
 
-Every call uses under 1% of Stellar's limit on instructions.
+Calls use under 1% of Stellar's limit on instructions, and drawing a certificate under 4%.
 
 ## Upkeep
 

@@ -160,6 +160,108 @@ fn empty_space_cannot_be_claimed() {
     assert_eq!(w.yonder.claim_count(), 0);
 }
 
+// --- Certificates ----------------------------------------------------------
+
+/// Opens a certificate the way a wallet would: its JSON, and its picture.
+fn open_certificate(uri: &String) -> (serde_json::Value, std::string::String) {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::string::ToString;
+    let decode = |uri: &str, kind: &str| {
+        let data = uri.strip_prefix(&std::format!("data:{kind};base64,"));
+        std::string::String::from_utf8(STANDARD.decode(data.unwrap()).unwrap()).unwrap()
+    };
+    let json: serde_json::Value =
+        serde_json::from_str(&decode(&uri.to_string(), "application/json")).unwrap();
+    let svg = decode(json["image"].as_str().unwrap(), "image/svg+xml");
+    (json, svg)
+}
+
+#[test]
+fn every_claim_is_a_certificate() {
+    let w = World::new();
+    let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
+    assert_eq!(w.yonder.claim(&ana, &1, &3).id, 0);
+    assert_eq!(w.yonder.claim(&ben, &41213, &33836).id, 1);
+    assert_eq!(
+        (w.yonder.owner_of(&0), w.yonder.owner_of(&1)),
+        (ana.clone(), ben)
+    );
+    assert_eq!(w.yonder.balance(&ana), 1);
+    assert_eq!(w.yonder.get_approved(&0), None);
+
+    let (json, svg) = open_certificate(&w.yonder.token_uri(&1));
+    assert_eq!(json["name"], "Giaryy");
+    let traits = json["attributes"].as_array().unwrap();
+    let value = |name| &traits.iter().find(|t| t["trait_type"] == name).unwrap()["value"];
+    assert_eq!((value("Class"), value("X")), (&"G0".into(), &41213.into()));
+    assert_eq!((value("Planets"), value("Points")), (&8.into(), &13.into()));
+    assert!(svg.contains("CERTIFICATE OF DISCOVERY") && svg.contains(">Giaryy<"));
+
+    for missing in [2, u32::MAX] {
+        assert_eq!(
+            w.yonder.try_owner_of(&missing),
+            Err(Ok(Error::NoCertificate))
+        );
+        assert_eq!(
+            w.yonder.try_token_uri(&missing),
+            Err(Ok(Error::NoCertificate))
+        );
+        assert_eq!(
+            w.yonder.try_get_approved(&missing),
+            Err(Ok(Error::NoCertificate))
+        );
+    }
+}
+
+#[test]
+fn a_certificate_cannot_be_moved() {
+    let w = World::new();
+    let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
+    w.yonder.claim(&ana, &1, &3);
+    let refused = Err(Ok(Error::NotTransferable));
+    assert_eq!(w.yonder.try_transfer(&ana, &ben, &0), refused);
+    assert_eq!(w.yonder.try_transfer_from(&ben, &ana, &ben, &0), refused);
+    assert_eq!(w.yonder.try_approve(&ana, &ben, &0, &1000), refused);
+    assert_eq!(w.yonder.try_approve_for_all(&ana, &ben, &1000), refused);
+    assert!(!w.yonder.is_approved_for_all(&ana, &ben));
+    assert_eq!(w.yonder.owner_of(&0), ana);
+}
+
+/// The text buffers have fixed sizes, so draw many stars, including the biggest
+/// systems at the far corners, and check that each picture is valid.
+#[test]
+fn every_kind_of_star_gets_a_valid_certificate() {
+    let w = World::new();
+    w.env.ledger().set_sequence_number(u32::MAX - 10_000_000);
+    let ana = Address::generate(&w.env);
+    let (mut seen, mut most, mut longest) = (std::collections::BTreeSet::new(), 0, 0);
+    let corner = (-1_000_000..-999_900).flat_map(|x| (-1_000_000..-999_900).map(move |y| (x, y)));
+    let middle = (-600..600).flat_map(|x| (-20..20).map(move |y| (x, y)));
+    for (x, y) in corner.chain(middle) {
+        let Some(s) = cosmos::system_at(x.into(), y.into()) else {
+            continue;
+        };
+        let rings = s.planets.iter().filter(|p| p.rings).count();
+        // One of each class and size, and every system with many rings.
+        if !seen.insert((s.star.class, s.planets.len())) && rings < 4 {
+            continue;
+        }
+        w.env.cost_estimate().budget().reset_unlimited();
+        let id = w.yonder.claim(&ana, &x, &y).id;
+        let uri = w.yonder.token_uri(&id);
+        let (_, svg) = open_certificate(&uri);
+        roxmltree::Document::parse(&svg).unwrap();
+        assert!(svg.ends_with("</svg>"));
+        most = most.max(svg.len());
+        longest = longest.max(uri.len());
+    }
+    assert!(seen.len() > 30, "only {} kinds of star", seen.len());
+    std::println!(
+        "{} kinds, largest picture {most}, longest uri {longest}",
+        seen.len()
+    );
+}
+
 // --- Hunts ---------------------------------------------------------------
 
 #[test]
@@ -412,6 +514,8 @@ fn cost_of_each_call() {
     used("star, 8 planets");
     w.yonder.claim(&ana, &41213, &33836);
     used("claim");
+    w.yonder.token_uri(&0);
+    used("token_uri, 8 planets");
     let id = w.hunt();
     used("create_hunt");
     w.yonder.join(&id, &ana, &w.text("Ana"));

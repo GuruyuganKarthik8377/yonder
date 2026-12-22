@@ -46,6 +46,22 @@ impl PlanetType {
         }
     }
 
+    /// The colour to draw it in, such as "#3b7dd8".
+    pub const fn color(self) -> &'static str {
+        match self {
+            Self::Molten => "#ff6a3d",
+            Self::Barren => "#9a9a9a",
+            Self::Greenhouse => "#e8c27a",
+            Self::Desert => "#d9a066",
+            Self::Terran => "#4fa36b",
+            Self::Ocean => "#3b7dd8",
+            Self::Frozen => "#cfe8f3",
+            Self::GasGiant => "#d8b48a",
+            Self::IceGiant => "#7fc8d8",
+            Self::Dwarf => "#b9b2a8",
+        }
+    }
+
     /// Smallest and largest radius, in hundredths of Earth's.
     const fn sizes(self) -> (i64, i64) {
         match self {

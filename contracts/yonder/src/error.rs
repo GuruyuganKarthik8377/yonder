@@ -31,4 +31,8 @@ pub enum Error {
     NoPlacesLeft = 12,
     /// The leftover prizes have already been sent back.
     AlreadyRefunded = 13,
+    /// There is no certificate with that id.
+    NoCertificate = 14,
+    /// A discovery belongs to whoever made it: certificates cannot be moved.
+    NotTransferable = 15,
 }
