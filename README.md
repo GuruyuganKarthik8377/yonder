@@ -60,6 +60,10 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
 | ![Arriving at a star](docs/screens/arrival.jpg) | |
 | Arriving at a star | |
 
+| <img src="docs/screens/claim.jpg" width="300" alt="A star claimed on a phone"> | <img src="docs/screens/win.jpg" width="300" alt="A prize won on a phone"> |
+| --- | --- |
+| A star claimed: its beacon fires only once Stellar has saved it | A hidden star found, and the prize paid |
+
 The names in these pictures are test accounts we made, not real players.
 
 There is no owner and no admin key.

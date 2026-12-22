@@ -307,8 +307,28 @@ select.f option { background: #0b0d12; }
 @keyframes proof-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .proof tr td:last-child { animation: none !important; } }
 
-/* certificates: the picture the contract draws */
-.cert { display: block; width: auto; height: auto; max-width: 100%; max-height: 60vh; margin: 0 auto; border-radius: 10px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6); } /* drawn by the contract */
+/* certificates: the contract's picture, on a card adrift in front of its star (floating.ts) */
+.adrift { --tall: min(46vh, 340px); position: relative; display: grid; place-items: center; padding: 26px 20px; perspective: 900px; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+.adrift i { font-style: normal; }
+.adrift__glow { position: absolute; inset: -4% -2%; background: radial-gradient(closest-side, color-mix(in srgb, var(--star) 62%, transparent), color-mix(in srgb, var(--star) 20%, transparent) 46%, transparent); animation: breathe 5s ease-in-out infinite alternate; pointer-events: none; }
+.adrift__sway { width: min(100%, var(--tall) * 1.6); transform-style: preserve-3d; animation: sway 9s ease-in-out infinite alternate; }
+.adrift__card { position: relative; transform-style: preserve-3d; transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.adrift--held .adrift__card { transition-duration: 0.12s; }
+.adrift--held .adrift__sway, .adrift--held .adrift__glow { animation-play-state: paused; }
+.cert { display: block; width: 100%; aspect-ratio: 8 / 5; border-radius: 10px; backface-visibility: hidden; pointer-events: none; }
+.adrift__card::before { content: ""; position: absolute; inset: 0; border-radius: 10px; background: #000; box-shadow: 0 0 0 1px rgba(255, 226, 180, 0.5), 0 24px 60px rgba(0, 0, 0, 0.75); transform: translateZ(-5px); } /* its edge, and its shadow */
+.adrift__back { position: absolute; inset: 0; display: grid; place-content: center; border-radius: 10px; background: radial-gradient(#1c1730, #070912 75%); color: #ffe2b4; font: 300 20px var(--para); letter-spacing: 0.5em; text-indent: 0.5em; text-transform: uppercase; transform: rotateY(180deg) translateZ(6px); backface-visibility: hidden; }
+.adrift__shine { position: absolute; inset: 0; border-radius: 10px; background: radial-gradient(circle at var(--mx, 30%) var(--my, 10%), rgba(255, 244, 224, 0.3), transparent 46%); mix-blend-mode: screen; transform: translateZ(1px); backface-visibility: hidden; pointer-events: none; }
+.log--dialog[open] .adrift__card, .hunt .sheet[data-stage="landed"] .adrift__card { animation: fly-in 1.6s cubic-bezier(0.16, 0.8, 0.24, 1) backwards; }
+@keyframes sway { from { transform: rotateX(5deg) rotateY(-9deg) translateY(4px); } to { transform: rotateX(-4deg) rotateY(9deg) translateY(-5px); } }
+@keyframes breathe { from { opacity: 0.65; } }
+@keyframes fly-in { from { opacity: 0; transform: translateZ(-900px) rotateY(-340deg); } 30% { opacity: 1; } }
+/* the star's light spills round the card, and the page's words make way */
+.log--dialog:has(.adrift)::backdrop { background: radial-gradient(ellipse max(48vmin, 21em) max(38vmin, 15em) at 50% 46%, color-mix(in srgb, var(--star, #fff) 50%, transparent), color-mix(in srgb, var(--star, #fff) 15%, transparent) 58%, transparent), radial-gradient(rgba(5, 6, 10, 0.3), rgba(5, 6, 10, 0.72)); backdrop-filter: none; }
+.log--dialog:has(.adrift)::before { content: none; }
+.log--dialog:has(.adrift) { text-shadow: var(--log-shadow); }
+body:has(.log--dialog[open] .adrift) :is(#log, #dossier, #shipHint, #labels, #cue) { opacity: 0 !important; transition: opacity 0.5s; }
+@media (prefers-reduced-motion: reduce) { .adrift * { animation: none !important; transition: none !important; } }
 .pc__links { display: flex; margin: 1.1em 0 0; }
 
 /* ---------- phones ---------- */

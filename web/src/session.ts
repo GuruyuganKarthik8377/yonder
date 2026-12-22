@@ -26,6 +26,9 @@ function key(name: string): Keypair {
 
 export const hasGuest = () => !!read<string>(`yonder ${as} key`);
 export const guest = (): Keypair => key(`yonder ${as} key`);
+/** Whether an account has been given its test money. */
+export const funded = (address: string) => !!read<string[]>("yonder funded accounts")?.includes(address);
+export const markFunded = (address: string) => write("yonder funded accounts", [...new Set([...(read<string[]>("yonder funded accounts") ?? []), address])]);
 export const organiser = (): Keypair => key("yonder organiser key");
 
 export interface Secret {

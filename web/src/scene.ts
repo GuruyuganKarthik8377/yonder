@@ -1,5 +1,6 @@
 // Three.js stage: galaxy of real stars, warp, and the star system with chain-accurate orbits.
 import * as THREE from "three";
+import { Beacon } from "./beacon.ts";
 import { lens, M, Pilot, type Rock, showStation, WORLD } from "./ship.ts";
 import { rockGeo, rockMat } from "./strike.ts";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -19,6 +20,7 @@ import type { Patch } from "./live.ts";
 const CLASS_COLOR = ["#9bb0ff", "#aabfff", "#cad7ff", "#f8f7ff", "#fff4ea", "#ffd2a1", "#ffb56c"];
 export const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const LOW_MEMORY = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4; // gigabytes; only some browsers say
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const seeded = (a: number, b: number, c = 0) => {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b ^ 0xc2b2ae35, 0x27d4eb2f) ^ c;
@@ -219,7 +221,8 @@ export class Stage {
   mode: Mode = "horizon";
   warp = { value: 0 };
   sys: System | null = null;
-  flash = 0; // extra glow for a moment: a star claimed
+  flash = 0; // extra glow for a moment: a winner on the big screen
+  readonly beacon = new Beacon();
   height = () => 0; // supplies the ledger, with a fraction
   onPick: (i: number) => void = () => {};
   onShot: (i: number, n: number) => void = () => {}; // the film of planet i, after a touchdown, is on its shot n (1 to 3)
@@ -255,7 +258,7 @@ export class Stage {
     this.buildDust();
     this.buildSky();
     this.buildHorizon();
-    this.scene.add(this.horizon, this.galaxy, this.marks, this.system);
+    this.scene.add(this.horizon, this.galaxy, this.marks, this.system, this.beacon.group);
     this.camera.position.set(0, 0, 60);
 
     this.resize();
@@ -909,6 +912,7 @@ export class Stage {
       this.system.add(comet);
     }
 
+    this.beacon.place(starColor, sr, this.planets.at(-1)?.r ?? 20 * WORLD);
     if (!visit) this.berth(starColor, sr, solid);
     this.galaxy.visible = false;
     this.horizon.visible = false;
@@ -1082,6 +1086,22 @@ export class Stage {
       this.turnFrom(q0, e);
     }).then(() => void (this.controls.enabled = true));
   }
+  /** Once round the star, dipping in close: for a win. */
+  sweep(sec = 8) {
+    if (reducedMotion || this.mode !== "system") return;
+    this.follow = null;
+    this.controls.enabled = false;
+    const out = this.planets.at(-1)?.r ?? 20 * WORLD, end = new THREE.Spherical().setFromVector3(this.overviewAt(out));
+    const from = new THREE.Spherical().setFromVector3(this.camera.position), at = new THREE.Spherical();
+    const tFrom = this.controls.target.clone(), q0 = this.camera.quaternion.clone(), { lerp } = THREE.MathUtils;
+    void this.fly(sec, (k) => {
+      const e = ease(k), near = Math.sin(Math.PI * e);
+      at.set(lerp(from.radius, end.radius, e) * (1 - 0.36 * near), lerp(from.phi, end.phi, e) + 0.16 * near, from.theta + e * Math.PI * 1.5);
+      this.controls.target.lerpVectors(tFrom, ORIGIN, Math.min(1, k * 4));
+      this.camera.position.setFromSpherical(at);
+      this.turnFrom(q0, Math.min(1, k * 4));
+    }).then(() => void (this.controls.enabled = true));
+  }
   /** Face the controls target, blended from the starting attitude q0 (so a rolled pilot view eases level, no snap). */
   private turnFrom(q0: THREE.Quaternion, e: number) {
     this.camera.lookAt(this.controls.target);
@@ -1195,6 +1215,8 @@ export class Stage {
   private lastNow = performance.now();
   private pix = { value: Math.min(devicePixelRatio, 2) }; // pixels drawn per CSS pixel: fewer while the device can't keep up
   private pace = pacer(3);
+  /** The device struggles, or has little memory: effects draw less. */
+  lite = LOW_MEMORY;
   private frame() {
     this.camera.rotateX(-this.driftR); // undo last frame's scroll drift
     this.camera.translateZ(this.driftZ);
@@ -1212,7 +1234,8 @@ export class Stage {
     const t = (now - this.clockStart) / 1000;
     const dt = (now - this.lastNow) / 1000;
     this.lastNow = now;
-    const pix = Math.min(devicePixelRatio, 2) * [1, 0.75, 0.55][this.pace(this.ships?.gliding ? 0 : dt)];
+    const softer = this.pace(this.ships?.gliding ? 0 : dt), pix = Math.min(devicePixelRatio, 2) * [1, 0.75, 0.55][softer];
+    this.lite = LOW_MEMORY || softer > 0;
     if (pix !== this.pix.value) {
       this.pix.value = pix;
       this.renderer.setPixelRatio(pix);
@@ -1254,16 +1277,18 @@ export class Stage {
       }
     }
     if (this.exploring && this.keys.size && !this.flight) this.flyKeys();
+    this.beacon.group.visible = this.mode === "system";
     if (this.mode === "system") {
       this.ships?.update(dt);
       this.placeGlare();
+      this.beacon.update(t, dt, this.camera, pix, this.lite);
       this.placeLabels(); // after the ship has moved the camera, so tags don't trail a frame behind
     }
     if (!this.piloting && this.controls.enabled) this.controls.update();
     if (this.drift || this.driftV) this.applyDrift();
     this.labelsEl.style.visibility = this.mode === "system" && this.layers.labels ? "visible" : "hidden";
-    this.labelsEl.style.opacity = this.ships?.shot !== 3 && (this.ships?.cinematic || this.ships?.resting) ? "0" : ""; // a clean picture for the wide shot after docking
-    this.bloom.strength = (this.mode === "horizon" ? 0.42 : this.mode === "sea" ? 0.3 : 0.7) + this.flash;
+    this.labelsEl.style.opacity = this.ships?.shot !== 3 && (this.ships?.cinematic || this.ships?.resting) || this.beacon.speaking ? "0" : ""; // a clean picture for the wide shot after docking
+    this.bloom.strength = (this.mode === "horizon" ? 0.42 : this.mode === "sea" ? 0.3 : 0.7 + this.beacon.glow) + this.flash;
     this.bloom.threshold = this.mode === "system" ? 0.8 : 0.55; // sunlit cloud and ice are bright without glowing
     this.composer.render();
   }

@@ -3,7 +3,7 @@
 import "./style.css";
 import "./hunt.css";
 import { points } from "yonder-kit/galaxy";
-import { beaconSound, initAudio, isMuted, setMuted, tick, warpSound } from "./audio.ts";
+import { initAudio, isMuted, setMuted, tick, warpSound } from "./audio.ts";
 import { pngOf } from "./certificate.ts";
 import { plain as friendly, Refusal, spot } from "./chain.ts";
 import type { Chain, Discovery, News, Pilot, Place } from "./chain.ts";
@@ -13,10 +13,12 @@ import { cellOf, tidyName, type Cosmos, type Planet, type StarPoint, type System
 import { tank } from "./fuel.ts";
 import { Helm } from "./helm.ts";
 import { openChain, openGalaxy } from "./live.ts";
+import { floating } from "./floating.ts";
+import { ignite } from "./moments.ts";
 import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, OPENING, plain as spoken, type Line, planetLines, planetQuestion, QUESTIONS, SUPPLY_LINE, warpLine } from "./narration.ts";
 import { asTold, differences, rows, type Row } from "./proof.ts";
 import type { Stage } from "./scene.ts";
-import { guest, hasGuest } from "./session.ts";
+import { funded, guest, hasGuest, markFunded } from "./session.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 
@@ -413,15 +415,16 @@ function rerenderSystem() {
 }
 
 /** Read from Stellar who holds this star. A failed read keeps what was read before. */
-async function refreshDiscovery() {
+async function refreshDiscovery(tries = 4) {
   if (!sys) return;
   const at = sys;
   try {
     const d = await (await chain()).discovery(at);
     unread = "";
-    if (sys === at) disco = d;
+    if (sys === at) disco = d, stage.beacon.shine(d ? (d.beacon?.brightness ?? 1) : 0);
   } catch (e) {
     unread = friendly(e);
+    if (sys === at && tries > 1) setTimeout(() => sys === at && scene === 4 && !claimState.pending && disco === undefined && void refreshDiscovery(tries - 1), 3000); // the network has slow spells
   }
   rerenderSystem();
 }
@@ -759,11 +762,11 @@ async function certificateModal(s: System, fresh = false) {
   const at = spot(s);
   if (!fresh) openModal("Certificate", `<span class="pending">Asking the contract to draw it</span>`);
   if (scene === 0) (target = s), showTarget(); // opened from a link: the journey goes to its star
-  let html: string;
+  let html: string, src: string | null = null;
   try {
-    const src = await (await chain()).certificate(s);
+    src = await (await chain()).certificate(s);
     html = src
-      ? `<img class="cert" src="${esc(src)}" alt="Certificate of discovery for ${esc(s.name)}"><p class="note">${fresh ? "Yours for good. " : ""}The contract drew this picture itself. It is a token (SEP-50) that can never be sold or moved.</p><div class="log__links pc__links"><button class="log__link" data-act="savecert" data-at="${esc(s.name)}">Save picture</button><button class="log__link" data-act="copycert" data-at="${at}">Copy link</button>${
+      ? `<div id="certAt"></div><p class="note">${fresh ? "Yours for good. " : ""}The contract drew this picture itself. It is a token (SEP-50) that can never be sold or moved.</p><div class="log__links pc__links"><button class="log__link" data-act="savecert" data-at="${esc(s.name)}">Save picture</button><button class="log__link" data-act="copycert" data-at="${at}">Copy link</button>${
         sys === s ? "" : `<button class="log__link" data-act="warp" data-at="${at}">Visit ${esc(s.name)}</button>`}</div>`
       : `<p>Nobody has claimed ${esc(s.name)} yet. The first to do so gets its certificate.</p><div class="log__actions"><button class="contact-button" data-act="warp" data-at="${at}">Fly there</button></div>`;
   } catch (e) {
@@ -771,6 +774,7 @@ async function certificateModal(s: System, fresh = false) {
     html = `<p class="form-err">${esc(friendly(e))}</p>`;
   }
   if (fresh ? sys === s && !busy && !modal.open : modal.open) openModal(fresh ? `${s.name} is yours` : "Certificate", html);
+  if (src) modal.style.setProperty("--star", s.star.color), $("certAt")?.replaceWith(floating(src, `Certificate of discovery for ${s.name}`, s.star.color));
 }
 async function saveCertificate(star: string, btn: HTMLElement) {
   try {
@@ -863,38 +867,39 @@ async function record(work: (c: Chain, say: (doing: string) => void) => Promise<
 /** A guest account with test money in it, made on the first need. */
 async function account(c: Chain, say: (doing: string) => void) {
   const key = guest();
-  if (!localStorage.getItem("yonder funded")) {
+  if (!funded(key.publicKey())) {
     say("Making your Stellar account");
     await c.fund(key.publicKey());
-    localStorage.setItem("yonder funded", "1");
+    markFunded(key.publicKey());
     updateWallet();
   }
   return key;
 }
 const claim = () => record(async (c, say) => {
-  const s = sys!, key = await account(c, say);
-  say("Writing your name on it");
-  const receipt = await c.claim(key, s), d = await c.discovery(s);
+  const s = sys!;
+  const receipt = await ignite(stage, async () => {
+    const key = await account(c, say);
+    say("Writing your name on it");
+    return c.claim(key, s);
+  });
+  const d = await c.discovery(s);
   if (sys !== s || scene !== 4 || !d) return;
   disco = d;
   claimState = {};
-  beaconSound();
-  stage.flash = 1.5;
-  setTimeout(() => (stage.flash = 0), 2600);
   void showLog({ layout: "left", bright: true, lines: [claimLine(s, d.ledger)], data: `<p class="log__text log__flag">Written to Stellar in ${receipt.seconds.toFixed(1)} seconds. ${out(c.link(receipt), "See it", "")}</p>`, actions: systemActions() })
     .then((heard) => { if (heard && sys === s && !piloting && !exploring) void certificateModal(s, true); });
 });
 /** Stellar puts records to sleep that nobody renews, and lets anyone renew any of them: here, a star's beacon. */
 const relight = () => record(async (c, say) => {
-  const s = sys!, key = await account(c, say);
-  say("Relighting its beacon");
-  await c.relight(key, s);
+  const s = sys!;
+  await ignite(stage, async () => {
+    const key = await account(c, say);
+    say("Relighting its beacon");
+    return c.relight(key, s);
+  });
   const d = await c.discovery(s);
   if (sys !== s) return;
   disco = d;
-  beaconSound();
-  stage.flash = 0.8;
-  setTimeout(() => (stage.flash = 0), 1500);
 });
 
 // ================= wallet & dialogs =================

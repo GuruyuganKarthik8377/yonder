@@ -143,6 +143,33 @@ export function warpSound(sec = 3) {
   o.stop(t + sec + 1.7);
 }
 
+/** A hum that climbs while a beacon charges. Returns how to end it. */
+export function chargeSound(): () => void {
+  if (!ctx) return () => {};
+  const c = ctx, t = c.currentTime, g = c.createGain(), low = c.createBiquadFilter();
+  low.type = "lowpass";
+  low.frequency.setValueAtTime(180, t);
+  low.frequency.exponentialRampToValueAtTime(1400, t + 12);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.09, t + 5);
+  const tones = [65.4, 98.2, 131.2].map((f) => {
+    const o = c.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * 2, t + 14);
+    o.connect(low);
+    o.start(t);
+    return o;
+  });
+  low.connect(g).connect(master);
+  return () => {
+    const now = c.currentTime;
+    g.gain.cancelScheduledValues(now);
+    g.gain.setTargetAtTime(0, now, 0.12);
+    tones.forEach((o) => o.stop(now + 1));
+  };
+}
+
 export function beaconSound() {
   if (!ctx) return;
   const c = ctx, t = c.currentTime;

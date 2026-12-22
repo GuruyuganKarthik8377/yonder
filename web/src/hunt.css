@@ -40,6 +40,10 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 .opening:not(.opening--gone) ~ .hunt .hunt__bar strong { visibility: hidden; } /* the title says it already */
 .hunt .clock { color: var(--gold); font-variant-numeric: tabular-nums; }
 .hunt .sheet { position: absolute; left: 24px; bottom: 24px; width: 27rem; max-height: calc(100dvh - 150px); display: grid; gap: 13px; padding: 20px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; background: var(--glass); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid var(--hair); scrollbar-width: none; }
+.hunt .sheet { transition: opacity 0.5s, translate 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.hunt .sheet[inert] { opacity: 0; translate: 0 40px; pointer-events: none; }
+/* a star claimed or found: no pane of glass between them and it */
+.hunt .sheet:is([data-stage="landed"], [data-stage="won"]) { background: linear-gradient(transparent, rgba(5, 5, 10, 0.72) 34%) border-box; -webkit-backdrop-filter: none; backdrop-filter: none; border-color: transparent; text-shadow: var(--log-shadow); }
 .hunt .sheet h2 { font-size: 25px; }
 .hunt .sheet h3 { display: flex; align-items: baseline; gap: 10px; font-size: 24px; }
 .hunt .star i, .hunt .hidden-star i { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 12px currentColor; }
@@ -60,11 +64,11 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 .hunt .rarity { margin-left: auto; color: #a3a0ab; font-size: 13px; letter-spacing: 0.1em; }
 .hunt .uncommon { color: var(--hab); } .rare { color: #7fbcff; } .epic { color: #cfa2ff; } .legendary { color: #ffd479; }
 .hunt .certificate { display: grid; gap: 8px; }
-.hunt .certificate img { display: block; width: 100%; max-height: 46vh; object-fit: contain; }
+.hunt .certificate .adrift { --tall: min(34vh, 250px); }
 @media (max-width: 760px) {
   .hunt__bar { top: 64px; left: 16px; right: 16px; justify-content: space-between; }
   .hunt .sheet { left: 0; right: 0; bottom: 0; width: auto; max-height: 58dvh; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border-width: 1px 0 0; }
-  .hunt .certificate img { max-height: 30dvh; }
+  .hunt .certificate .adrift { --tall: 25dvh; }
 }
 
 /* ---------- the organiser ---------- */

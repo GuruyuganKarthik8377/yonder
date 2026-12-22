@@ -4,14 +4,16 @@ import { FACTS, factsOf, matching } from "yonder-kit/clue";
 import type { Fact, Facts } from "yonder-kit/clue";
 import type { System } from "yonder-kit/galaxy";
 import { keyAt, opens, sign } from "yonder-kit/hunt";
-import { beaconSound, tick as click } from "./audio.ts";
+import { tick as click } from "./audio.ts";
 import type { Place, Receipt, Snapshot } from "./chain.ts";
 import { plain, Refusal, spot } from "./chain.ts";
 import { constellation, finders } from "./crew.ts";
+import { floating } from "./floating.ts";
 import type { Helm } from "./helm.ts";
 import { follow, patch } from "./live.ts";
-import { guest, ruledOut, ruleOut } from "./session.ts";
-import { $, sleep, wash } from "./show.ts";
+import { ignite } from "./moments.ts";
+import { guest, markFunded, ruledOut, ruleOut } from "./session.ts";
+import { $, reducedMotion, sleep, wash } from "./show.ts";
 import { busy, clockText, h, now, nth, plural, xlm } from "./ui.ts";
 
 const CLASS_NAMES = ["Blue giant", "Blue-white", "White", "Yellow-white", "Yellow dwarf", "Orange dwarf", "Red dwarf"];
@@ -38,9 +40,9 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
   const clock = h("span.clock"), sheet = h("section.sheet", { ariaLive: "polite", hidden: true });
   root.append(h("p.hunt__bar", {}, h("strong", {}, live.hunt.title), clock), sheet);
   const fit = () => {
-    const phone = innerWidth <= 760, tall = sheet.hidden ? 0 : sheet.offsetHeight;
+    const phone = innerWidth <= 760, away = sheet.hidden || sheet.inert, tall = away ? 0 : sheet.offsetHeight;
     stage.setFloor(phone ? tall : 0);
-    const side = phone || sheet.hidden ? 0 : sheet.getBoundingClientRect().right;
+    const side = phone || away ? 0 : sheet.offsetLeft + sheet.offsetWidth;
     sea.inset(phone ? tall : 0, side);
     stage.setPanel(side);
   };
@@ -66,7 +68,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
       wrong.textContent = "";
       void busy(go, "Making your account", async (say) => {
         await chain.fund(address);
-        localStorage.setItem("yonder funded", "1");
+        markFunded(address);
         say("Joining the hunt");
         receipt = await chain.join(key, id, name.value.trim()).catch((e) => {
           if (e instanceof Refusal && e.code === 9) return null; // joined in another tab
@@ -105,10 +107,9 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     const claim = button("Make it mine", {
       onclick: () => void busy(claim, "Writing your name on it", async () => {
         error = "";
-        receipt = await chain.claim(key, s);
-        await feed.look();
+        receipt = await ignite(stage, () => chain.claim(key, s));
         landed = true;
-        celebrate();
+        await Promise.all([feed.look(), watch(3.2)]);
       }, fail).finally(draw),
     });
     const next = link("Another", () => void another().catch(fail));
@@ -165,9 +166,13 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     found = true;
     say("You found it! Telling Stellar");
     const secret = await keyAt(terms, s.x, s.y);
-    receipt = await chain.solve(key, id, sign(secret, chain.contract, id, address));
-    await feed.look();
-    celebrate();
+    const { prize } = live.hunt;
+    receipt = await ignite(stage, () => chain.solve(key, id, sign(secret, chain.contract, id, address)), ({ place }) => {
+      const rank = place === 1 ? "First to find it" : `${nth(place)} place`;
+      return prize ? { big: xlm(prize), small: rank } : { big: "Found it", small: rank };
+    });
+    stage.sweep(8.5);
+    await Promise.all([feed.look(), watch(8)]);
   }
 
   function chips() {
@@ -254,7 +259,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     if (pictured !== spot(home)) {
       pictured = spot(home);
       picture.replaceChildren(h("p.small", {}, "Your certificate, drawn by the contract. It can never be sold or moved."));
-      void chain.certificate(home).then((src) => src && picture.prepend(h("img", { src, alt: `Certificate of discovery for ${at.get(spot(home))?.name}` })), () => (pictured = ""));
+      void chain.certificate(home).then((src) => src && picture.prepend(floating(src, `Certificate of discovery for ${at.get(spot(home))?.name}`, at.get(spot(home))?.star.color ?? "#fff")), () => (pictured = ""));
     }
     return picture;
   }
@@ -278,10 +283,21 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     else sea.home();
     draw();
   }
-  function celebrate() {
-    beaconSound();
-    stage.flash = 1.5;
-    setTimeout(() => (stage.flash = 0), 2200);
+  /** Clears the screen for something worth seeing, until it is over or they touch it. */
+  async function watch(sec: number) {
+    if (reducedMotion) return;
+    sheet.inert = true;
+    fit();
+    let touched = () => {};
+    const touch = new Promise<void>((r) => (touched = r));
+    await sleep(600); // the tap that began it doesn't end it
+    addEventListener("pointerdown", touched);
+    addEventListener("keydown", touched);
+    await Promise.race([sleep(sec * 1000 - 600), touch]);
+    removeEventListener("pointerdown", touched);
+    removeEventListener("keydown", touched);
+    sheet.inert = false;
+    fit();
   }
 
   // --- Drawing ---
