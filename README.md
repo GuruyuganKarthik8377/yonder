@@ -11,7 +11,7 @@ with no wallet to install and nothing to buy.
 
 **Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
 contract is on Stellar's test network
-([CDJ77A64...](https://stellar.expert/explorer/testnet/contract/CDJ77A6447NZPC7RR5SSJDSZFGR4UGXGMFARWXKJ6O7X2GZD2TJLT7UJ)),
+([CBNJZCJA...](https://stellar.expert/explorer/testnet/contract/CBNJZCJAME7LUHRTBALPU3DFDP5BBCRAEOQBJUZ2WALJPTQQFPMWR7VL)),
 and the site plays whole hunts on it. The final copy is not deployed yet.
 
 ## What works today

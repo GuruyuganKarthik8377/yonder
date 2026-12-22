@@ -17,7 +17,7 @@ const who = (address: string) => new Address(address).toScVal();
 const bytes = (b: Uint8Array) => ScVal.scvBytes(b);
 
 /** Just under the largest fee a transaction can name, about 429 XLM. */
-const MAX_FEE = 2 ** 32 - 10_000;
+const MAX_FEE = 4_290_000_000;
 /** The most ledgers Stellar looks through for one question about events. */
 const EVENT_SPAN = 10_000;
 /** Players per request: each has two records, and Stellar answers for 200. */
