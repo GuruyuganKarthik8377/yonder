@@ -53,10 +53,12 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
 
 | | |
 |---|---|
-| ![The big screen during a hunt](docs/screens/big-screen.jpg) | ![Arriving at a star](docs/screens/arrival.jpg) |
-| The big screen during a hunt | Arriving at a star |
+| ![The big screen during a hunt](docs/screens/big-screen.jpg) | ![The constellation at the end](docs/screens/constellation.jpg) |
+| The big screen during a hunt | The end: everyone's stars, joined |
 | ![The organiser's page, over the star being hidden](docs/screens/organise.jpg) | ![Ask the chain](docs/screens/ask-the-chain.jpg) |
 | Hiding a star | Ask the chain: 77 values, worked out twice |
+| ![Arriving at a star](docs/screens/arrival.jpg) | |
+| Arriving at a star | |
 
 The names in these pictures are test accounts we made, not real players.
 

@@ -64,8 +64,11 @@ export class Sea {
   #pairs = 0;
   #drawn = 0;
   #calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  /** Pixels covered by a sheet at the bottom. */
+  /** Pixels covered by a sheet at the bottom, and by one on the left. */
   #floor = 0;
+  #left = 0;
+  /** The stars being kept in view, until something else moves it. */
+  #framed: { stars: Place[]; margin: number } | null = null;
 
   constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement, pix: { value: number }, labels: HTMLElement, { stars, centre, around }: Patch) {
     this.#camera = camera;
@@ -148,35 +151,44 @@ export class Sea {
 
   fly(to: Place, far = 70) {
     const p = this.#at(to);
+    this.#framed = null;
     Object.assign(this.#goal, { x: p.x, y: p.y, far });
   }
 
   /** Pulls back until every one of these stars is in view. */
   frame(stars: Place[], margin = 1.3) {
     if (!stars.length) return this.home();
+    this.#framed = { stars, margin };
     this.#goal.turn = Math.round(this.#look.turn / (2 * Math.PI)) * 2 * Math.PI; // north up, the short way round
     const xs = stars.map((s) => s.x - this.#centre.x), ys = stars.map((s) => s.y - this.#centre.y);
     const [l, r, b, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const tall = Math.tan((this.#camera.fov * Math.PI) / 360) * 2;
-    const far = Math.max((r - l) / (tall * this.#camera.aspect), (t - b) / (tall * (1 - this.#floor / innerHeight)), 45) * margin;
+    const far = Math.max((r - l) / (tall * this.#camera.aspect * (1 - this.#left / innerWidth)), (t - b) / (tall * (1 - this.#floor / innerHeight)), 45) * margin;
     Object.assign(this.#goal, { x: (l + r) / 2, y: (b + t) / 2, far: Math.min(far, 1000) });
   }
 
   home() {
+    this.#framed = null;
     Object.assign(this.#goal, { x: 0, y: 0, far: this.drifting ? 345 : this.#camera.aspect < 0.8 ? 330 : 270 });
   }
 
-  /** Tells it how much of the bottom is covered. The stage moves the picture up. */
-  inset(bottom: number) {
+  /** Tells it how much of the page is covered. The stage moves the picture clear of it. */
+  inset(bottom: number, left = 0) {
     this.#floor = bottom;
+    this.#left = left;
+    if (this.#framed) this.frame(this.#framed.stars, this.#framed.margin);
   }
 
   /** Closes in on a star until it fills the view. The caller cuts away. */
   async plunge(to: Place, sec: number) {
     if (this.#calm) return;
-    const p = this.#at(to);
+    const p = this.#at(to), before = { ...this.#goal };
+    this.#framed = null;
     Object.assign(this.#goal, { x: p.x, y: p.y, far: 3 });
     await new Promise((r) => setTimeout(r, sec * 1000));
+    // Out of sight by now. Coming back, it pulls out to where it was.
+    Object.assign(this.#goal, before);
+    this.#look.far = before.far * 0.6;
   }
 
   #at(s: Place) {
@@ -206,8 +218,8 @@ export class Sea {
     const spots = this.#tags.map((t) => this.where(t.star));
     for (const [i, { el }] of this.#tags.entries()) {
       const p = spots[i];
-      // A name goes to the left when another star is close on the right.
-      el.classList.toggle("left", spots.some((q, j) => j !== i && q.x >= p.x && q.x - p.x < 90 && Math.abs(q.y - p.y) < 18 && (q.x > p.x || j > i)));
+      // A name goes to the left at the edge, or when another star is close on the right.
+      el.classList.toggle("left", p.x > innerWidth - 80 || spots.some((q, j) => j !== i && q.x >= p.x && q.x - p.x < 90 && Math.abs(q.y - p.y) < 18 && (q.x > p.x || j > i)));
       el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
       el.style.visibility = p.seen ? "" : "hidden";
     }
@@ -225,12 +237,16 @@ export class Sea {
     const pan = (dx: number, dy: number) => {
       const per = (2 * Math.tan((this.#camera.fov * Math.PI) / 360) * this.#look.far) / innerHeight;
       const [sin, cos] = [Math.sin(this.#look.turn), Math.cos(this.#look.turn)], up = (dy * per) / Math.cos(this.#tilt()), side = -dx * per;
+      this.#framed = null;
       for (const l of [this.#look, this.#goal]) {
         l.x = clamp(l.x + side * cos + up * sin, REACH);
         l.y = clamp(l.y - side * sin + up * cos, REACH);
       }
     };
-    const zoom = (by: number) => (this.#goal.far = Math.min(FAR, Math.max(NEAR, this.#goal.far * by)));
+    const zoom = (by: number) => {
+      this.#framed = null;
+      this.#goal.far = Math.min(FAR, Math.max(NEAR, this.#goal.far * by));
+    };
     c.addEventListener("pointerdown", (e) => {
       if (!this.group.visible) return;
       down.set(e.pointerId, { x: e.clientX, y: e.clientY });

@@ -40,8 +40,9 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
   const fit = () => {
     const phone = innerWidth <= 760, tall = sheet.hidden ? 0 : sheet.offsetHeight;
     stage.setFloor(phone ? tall : 0);
-    sea.inset(phone ? tall : 0);
-    stage.setPanel(phone || sheet.hidden ? 0 : sheet.getBoundingClientRect().right);
+    const side = phone || sheet.hidden ? 0 : sheet.getBoundingClientRect().right;
+    sea.inset(phone ? tall : 0, side);
+    stage.setPanel(side);
   };
   new ResizeObserver(fit).observe(sheet);
   addEventListener("resize", fit);
