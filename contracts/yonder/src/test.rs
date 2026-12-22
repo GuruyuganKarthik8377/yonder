@@ -1,0 +1,430 @@
+extern crate std;
+
+use ed25519_dalek::{Signer, SigningKey};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
+use soroban_sdk::token::{StellarAssetClient, TokenClient};
+use soroban_sdk::{Address, BytesN, Env, String};
+
+use crate::{Error, NewHunt, Pilot, Yonder, YonderClient, PAGE};
+
+const START: u64 = 1_800_000_000;
+const HOUR: u64 = 3600;
+const RICH: i128 = 1_000_000;
+const XLM: i64 = 10_000_000; // in stroops
+
+struct World {
+    env: Env,
+    yonder: YonderClient<'static>,
+    token: Address,
+    organiser: Address,
+    /// The key hidden at the star.
+    key: SigningKey,
+}
+
+impl World {
+    fn new() -> Self {
+        Self::with(|env| env.register(Yonder, ()))
+    }
+
+    fn with(register: impl Fn(&Env) -> Address) -> Self {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().set_timestamp(START);
+        let yonder = YonderClient::new(&env, &register(&env));
+        let issuer = Address::generate(&env);
+        let token = env.register_stellar_asset_contract_v2(issuer).address();
+        let organiser = Address::generate(&env);
+        StellarAssetClient::new(&env, &token).mint(&organiser, &RICH);
+        World {
+            yonder,
+            token,
+            organiser,
+            key: SigningKey::from_bytes(&[7; 32]),
+            env,
+        }
+    }
+
+    fn text(&self, s: &str) -> String {
+        String::from_str(&self.env, s)
+    }
+
+    fn rules(&self) -> NewHunt {
+        NewHunt {
+            title: self.text("The 2026 Orbit"),
+            clue: self.text("A small red sun with three worlds"),
+            lock: BytesN::from_array(&self.env, &self.key.verifying_key().to_bytes()),
+            token: self.token.clone(),
+            prize: 100,
+            places: 2,
+            ends_at: START + HOUR,
+        }
+    }
+
+    fn hunt(&self) -> u32 {
+        self.yonder.create_hunt(&self.organiser, &self.rules())
+    }
+
+    fn joined(&self, hunt: u32, nickname: &str) -> Address {
+        let player = Address::generate(&self.env);
+        self.yonder.join(&hunt, &player, &self.text(nickname));
+        player
+    }
+
+    fn sign(&self, key: &SigningKey, hunt: u32, player: &Address) -> BytesN<64> {
+        let message: std::vec::Vec<u8> = self.yonder.answer(&hunt, player).iter().collect();
+        BytesN::from_array(&self.env, &key.sign(&message).to_bytes())
+    }
+
+    fn balance(&self, who: &Address) -> i128 {
+        TokenClient::new(&self.env, &self.token).balance(who)
+    }
+
+    fn wait(&self, seconds: u64) {
+        let now = self.env.ledger().timestamp();
+        self.env.ledger().set_timestamp(now + seconds);
+    }
+}
+
+// --- Stars ---------------------------------------------------------------
+
+#[test]
+fn the_contract_works_out_a_star() {
+    let w = World::new();
+    let s = w.yonder.star(&1, &3).unwrap();
+    assert_eq!(s.name, w.text("Phabou"));
+    assert_eq!((s.class, s.subclass), (w.text("M"), 8));
+    assert_eq!((s.temp_k, s.mass, s.light, s.radius), (2556, 122, 2, 224));
+    assert_eq!(
+        (s.habitable_from, s.habitable_to, s.frost_line),
+        (42, 61, 118)
+    );
+    assert_eq!((s.planets.len(), s.points), (3, 1));
+    let b = s.planets.get(0).unwrap();
+    assert_eq!(b.kind, w.text("barren world"));
+    assert_eq!(
+        (b.orbit, b.period, b.phase, b.radius),
+        (15, 1921, 222248, 151)
+    );
+    assert_eq!((b.rings, b.moons, b.habitable), (false, 1, false));
+    assert!(w.yonder.star(&0, &0).is_none() || cosmos::exists(0, 0));
+    assert!(w.yonder.star(&i32::MAX, &i32::MIN).is_none());
+}
+
+#[test]
+fn living_worlds_are_worth_more() {
+    let w = World::new();
+    // Giaryy: class G (3 points) with one habitable world (10).
+    let s = w.yonder.star(&41213, &33836).unwrap();
+    assert_eq!((s.name, s.points), (w.text("Giaryy"), 13));
+}
+
+#[test]
+fn the_first_claim_is_for_good() {
+    let w = World::new();
+    let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
+    assert!(w.yonder.claim_of(&1, &3).is_none());
+    let claim = w.yonder.claim(&ana, &1, &3);
+    assert_eq!((claim.pilot.clone(), claim.points), (ana.clone(), 1));
+
+    for pilot in [&ana, &ben] {
+        assert_eq!(
+            w.yonder.try_claim(pilot, &1, &3),
+            Err(Ok(Error::AlreadyClaimed))
+        );
+    }
+    assert_eq!(w.yonder.claim_of(&1, &3), Some(claim));
+    assert_eq!(w.yonder.pilot(&ben), Pilot::default());
+
+    w.yonder.claim(&ana, &41213, &33836);
+    assert_eq!(
+        w.yonder.pilot(&ana),
+        Pilot {
+            stars: 2,
+            points: 14
+        }
+    );
+    let list = w.yonder.claims(&0, &10);
+    assert_eq!((w.yonder.claim_count(), list.len()), (2, 2));
+    let last = list.get(1).unwrap();
+    assert_eq!((last.x, last.y, last.claim.pilot), (41213, 33836, ana));
+}
+
+#[test]
+fn empty_space_cannot_be_claimed() {
+    let w = World::new();
+    let pilot = Address::generate(&w.env);
+    let empty = (0..).find(|x| !cosmos::exists((*x).into(), 0)).unwrap();
+    for (x, y) in [(empty, 0), (1_000_001, 0), (i32::MIN, i32::MAX)] {
+        assert_eq!(w.yonder.try_claim(&pilot, &x, &y), Err(Ok(Error::NoStar)));
+    }
+    assert_eq!(w.yonder.claim_count(), 0);
+}
+
+// --- Hunts ---------------------------------------------------------------
+
+#[test]
+fn a_hunt_from_start_to_finish() {
+    let w = World::new();
+    let id = w.hunt();
+    assert_eq!((id, w.yonder.hunt_count()), (0, 1));
+    assert_eq!(w.balance(&w.organiser), RICH - 200);
+    assert_eq!(w.balance(&w.yonder.address), 200);
+
+    let ana = w.joined(id, "Ana");
+    w.joined(id, "Ben_2");
+    w.wait(90);
+    let place = w.yonder.solve(&id, &ana, &w.sign(&w.key, id, &ana));
+    assert!(!w.env.events().all().events().is_empty());
+    assert_eq!(place, 1);
+    assert_eq!(w.balance(&ana), 100);
+
+    let players = w.yonder.players(&id, &0, &10);
+    let (first, second) = (players.get(0).unwrap(), players.get(1).unwrap());
+    assert_eq!(first.nickname, w.text("Ana"));
+    assert_eq!((first.place, first.solved_at - first.joined_at), (1, 90));
+    assert_eq!((second.place, second.solved_at), (0, 0));
+
+    // One prize was left: after the end it goes back, once.
+    assert_eq!(w.yonder.try_refund(&id), Err(Ok(Error::HuntStillOpen)));
+    w.wait(HOUR);
+    assert_eq!(w.yonder.refund(&id), 100);
+    assert_eq!(w.balance(&w.organiser), RICH - 100);
+    assert_eq!(w.balance(&w.yonder.address), 0);
+    assert_eq!(w.yonder.try_refund(&id), Err(Ok(Error::AlreadyRefunded)));
+    let hunt = w.yonder.hunt(&id).unwrap();
+    assert_eq!((hunt.players, hunt.finders, hunt.refunded), (2, 1, true));
+}
+
+#[test]
+fn a_copied_answer_is_useless() {
+    let w = World::new();
+    let id = w.hunt();
+    let (ana, thief) = (w.joined(id, "Ana"), w.joined(id, "Thief"));
+    let answer = w.sign(&w.key, id, &ana);
+    // The thief sees Ana's answer on its way and sends it first.
+    assert!(w.yonder.try_solve(&id, &thief, &answer).is_err());
+    assert_eq!(w.balance(&thief), 0);
+    assert_eq!(w.yonder.solve(&id, &ana, &answer), 1);
+}
+
+#[test]
+fn an_answer_works_in_one_hunt_and_one_contract_only() {
+    let w = World::new();
+    let (first, second) = (w.hunt(), w.hunt()); // the same hidden star twice
+    let ana = w.joined(first, "Ana");
+    w.yonder.join(&second, &ana, &w.text("Ana"));
+    let answer = w.sign(&w.key, first, &ana);
+    assert!(w.yonder.try_solve(&second, &ana, &answer).is_err());
+
+    let copy = YonderClient::new(&w.env, &w.env.register(Yonder, ()));
+    assert_ne!(copy.answer(&first, &ana), w.yonder.answer(&first, &ana));
+}
+
+#[test]
+fn a_wrong_star_wins_nothing() {
+    let w = World::new();
+    let id = w.hunt();
+    let ana = w.joined(id, "Ana");
+    let wrong = w.sign(&SigningKey::from_bytes(&[8; 32]), id, &ana);
+    assert!(w.yonder.try_solve(&id, &ana, &wrong).is_err());
+    assert_eq!(w.yonder.hunt(&id).unwrap().finders, 0);
+    // A failed try does not lock the player out.
+    assert_eq!(w.yonder.solve(&id, &ana, &w.sign(&w.key, id, &ana)), 1);
+}
+
+#[test]
+fn prizes_are_won_once_and_run_out() {
+    let w = World::new();
+    let id = w.hunt();
+    let [ana, ben, cem] = ["Ana", "Ben", "Cem"].map(|n| w.joined(id, n));
+    let solve = |p: &Address| w.yonder.try_solve(&id, p, &w.sign(&w.key, id, p));
+    assert_eq!(solve(&ana), Ok(Ok(1)));
+    assert_eq!(solve(&ana), Err(Ok(Error::AlreadySolved)));
+    assert_eq!(solve(&ben), Ok(Ok(2)));
+    assert_eq!(solve(&cem), Err(Ok(Error::NoPlacesLeft)));
+    assert_eq!([&ana, &ben, &cem].map(|p| w.balance(p)), [100, 100, 0]);
+    w.wait(HOUR);
+    assert_eq!(w.yonder.refund(&id), 0);
+}
+
+#[test]
+fn joining_and_solving_have_rules() {
+    let w = World::new();
+    let id = w.hunt();
+    let ana = w.joined(id, "Ana");
+    let outsider = Address::generate(&w.env);
+    assert_eq!(
+        w.yonder.try_join(&id, &ana, &w.text("Ana again")),
+        Err(Ok(Error::AlreadyJoined))
+    );
+    assert_eq!(
+        w.yonder
+            .try_solve(&id, &outsider, &w.sign(&w.key, id, &outsider)),
+        Err(Ok(Error::NotJoined))
+    );
+    for bad in [
+        "",
+        "   ",
+        "<b>hi</b>",
+        "a name that is too long",
+        "new\nline",
+        "caf\u{e9}",
+    ] {
+        assert_eq!(
+            w.yonder.try_join(&id, &outsider, &w.text(bad)),
+            Err(Ok(Error::BadText)),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        w.yonder.try_join(&9, &outsider, &w.text("Ben")),
+        Err(Ok(Error::NoHunt))
+    );
+
+    // The last second still counts; the end does not.
+    w.wait(HOUR - 1);
+    w.yonder.join(&id, &outsider, &w.text("Ben"));
+    w.wait(1);
+    assert_eq!(
+        w.yonder.try_solve(&id, &ana, &w.sign(&w.key, id, &ana)),
+        Err(Ok(Error::HuntOver))
+    );
+    assert_eq!(
+        w.yonder
+            .try_join(&id, &Address::generate(&w.env), &w.text("Late")),
+        Err(Ok(Error::HuntOver))
+    );
+}
+
+#[test]
+fn a_hunt_needs_sensible_rules() {
+    let w = World::new();
+    let long = |n| w.text(&"x".repeat(n));
+    let check = |change: &dyn Fn(&mut NewHunt), want| {
+        let mut rules = w.rules();
+        change(&mut rules);
+        let got = w.yonder.try_create_hunt(&w.organiser, &rules);
+        assert_eq!(got, Err(Ok(want)));
+    };
+    check(&|r| r.ends_at = START, Error::BadEnd);
+    check(&|r| r.ends_at = START + 91 * 24 * HOUR, Error::BadEnd);
+    check(&|r| r.ends_at = u64::MAX, Error::BadEnd);
+    check(&|r| r.title = long(0), Error::BadText);
+    check(&|r| r.title = long(61), Error::BadText);
+    check(&|r| r.clue = long(281), Error::BadText);
+    check(&|r| r.prize = -1, Error::BadPrize);
+    check(&|r| r.places = 0, Error::BadPrize);
+    check(&|r| r.places = 1001, Error::BadPrize);
+    check(&|r| r.prize = i128::MAX, Error::BadPrize);
+
+    // Promising more than they hold opens nothing and takes nothing.
+    let mut rules = w.rules();
+    rules.prize = RICH;
+    assert!(w.yonder.try_create_hunt(&w.organiser, &rules).is_err());
+    assert_eq!((w.yonder.hunt_count(), w.balance(&w.organiser)), (0, RICH));
+
+    // A hunt just for fun needs no money.
+    rules.prize = 0;
+    let id = w.yonder.create_hunt(&w.organiser, &rules);
+    let ana = w.joined(id, "Ana");
+    assert_eq!(w.yonder.solve(&id, &ana, &w.sign(&w.key, id, &ana)), 1);
+}
+
+#[test]
+fn hunts_do_not_share_money() {
+    let w = World::new();
+    let (first, second) = (w.hunt(), w.hunt());
+    for name in ["Ana", "Ben"] {
+        let p = w.joined(first, name);
+        w.yonder.solve(&first, &p, &w.sign(&w.key, first, &p));
+    }
+    w.wait(HOUR);
+    assert_eq!(w.yonder.refund(&first), 0);
+    assert_eq!(w.balance(&w.yonder.address), 200);
+    assert_eq!(w.yonder.refund(&second), 200);
+}
+
+#[test]
+fn nobody_can_act_for_someone_else() {
+    let w = World::new();
+    let id = w.hunt();
+    let ana = w.joined(id, "Ana");
+    let answer = w.sign(&w.key, id, &ana);
+    let ben = Address::generate(&w.env);
+    w.env.set_auths(&[]); // from here on nobody has signed anything
+    assert!(w.yonder.try_claim(&ana, &1, &3).is_err());
+    assert!(w.yonder.try_join(&id, &ben, &w.text("Ben")).is_err());
+    assert!(w.yonder.try_solve(&id, &ana, &answer).is_err());
+    assert!(w.yonder.try_create_hunt(&w.organiser, &w.rules()).is_err());
+    // A refund needs no signature: it can only pay the organiser.
+    w.wait(HOUR);
+    assert_eq!(w.yonder.refund(&id), 200);
+    assert_eq!(w.balance(&w.organiser), RICH);
+}
+
+#[test]
+fn lists_come_in_pages() {
+    let w = World::new();
+    let id = w.hunt();
+    for i in 0..PAGE + 5 {
+        w.joined(id, &std::format!("p{i}"));
+    }
+    assert_eq!(w.yonder.players(&id, &0, &u32::MAX).len(), PAGE);
+    let rest = w.yonder.players(&id, &PAGE, &PAGE);
+    assert_eq!(rest.len(), 5);
+    assert_eq!(rest.get(4).unwrap().nickname, w.text("p54"));
+    assert_eq!(w.yonder.players(&id, &u32::MAX, &u32::MAX).len(), 0);
+    assert_eq!(w.yonder.players(&9, &0, &10).len(), 0);
+}
+
+// --- Cost ------------------------------------------------------------------
+
+/// Runs the real compiled contract and prints what each call uses. Stellar
+/// allows 400 million instructions per transaction.
+#[test]
+#[ignore = "run `stellar contract build` first"]
+fn cost_of_each_call() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../target/wasm32v1-none/release/yonder.wasm"
+    );
+    let wasm = std::fs::read(path).expect("no yonder.wasm: run `stellar contract build`");
+    std::println!("contract size: {} bytes", wasm.len());
+    let w = World::with(|env| env.register(wasm.as_slice(), ()));
+    let used = |what: &str| {
+        let r = w.env.cost_estimate().resources();
+        let fee = w.env.cost_estimate().fee().total;
+        std::println!(
+            "{what:<28} {:>11} instructions {:>9} memory {:>3} writes {:>6} bytes {:>9} stroops",
+            r.instructions,
+            r.mem_bytes,
+            r.write_entries,
+            r.write_bytes,
+            fee
+        );
+        assert!(r.instructions < 40_000_000, "{what} is too expensive");
+        assert!(fee < 5 * XLM, "{what} would cost a player {fee} stroops");
+    };
+    let ana = Address::generate(&w.env);
+    w.yonder.star(&1, &3);
+    used("star, 3 planets");
+    w.yonder.star(&41213, &33836);
+    used("star, 8 planets");
+    w.yonder.claim(&ana, &41213, &33836);
+    used("claim");
+    let id = w.hunt();
+    used("create_hunt");
+    w.yonder.join(&id, &ana, &w.text("Ana"));
+    used("join");
+    let answer = w.sign(&w.key, id, &ana);
+    w.yonder.solve(&id, &ana, &answer);
+    used("solve");
+    for i in 1..PAGE {
+        w.joined(id, &std::format!("p{i}"));
+    }
+    w.yonder.players(&id, &0, &PAGE);
+    used("players, a full page");
+    w.wait(HOUR);
+    w.yonder.refund(&id);
+    used("refund");
+}

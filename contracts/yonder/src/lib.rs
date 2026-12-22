@@ -1,0 +1,113 @@
+//! Yonder on Stellar: claim stars, and hunt for hidden ones.
+//!
+//! The galaxy is computed by the `cosmos` crate and never stored. This contract
+//! keeps only what people do in it:
+//!
+//! - **Claims.** The first pilot to claim a star is its discoverer for good.
+//! - **Hunts.** An organiser hides prizes at a star and shares a clue. Whoever
+//!   finds the star is paid straight away; what nobody wins goes back.
+//!
+//! There is no owner and no admin: nobody can change a claim or touch a prize.
+#![no_std]
+
+mod error;
+mod hunt;
+mod star;
+mod store;
+#[cfg(test)]
+mod test;
+
+pub use error::Error;
+pub use hunt::{Hunt, NewHunt, Player};
+pub use star::{Claim, ClaimedStar, Pilot, PlanetInfo, StarInfo};
+
+use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, String, Vec};
+
+/// The most rows one call to a list function returns.
+pub const PAGE: u32 = 50;
+
+#[contract]
+pub struct Yonder;
+
+#[contractimpl]
+impl Yonder {
+    // --- Stars ---------------------------------------------------------------
+
+    /// Works out the star at `(x, y)` from its coordinates alone, or nothing if
+    /// the cell is empty.
+    pub fn star(env: Env, x: i32, y: i32) -> Option<StarInfo> {
+        star::info(&env, x, y)
+    }
+
+    /// Claims the star at `(x, y)` for `pilot`, once and for good.
+    pub fn claim(env: Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> {
+        star::claim(&env, pilot, x, y)
+    }
+
+    /// Who discovered the star at `(x, y)`, if anyone has.
+    pub fn claim_of(env: Env, x: i32, y: i32) -> Option<Claim> {
+        star::claim_of(&env, x, y)
+    }
+
+    /// How many stars and points a pilot has.
+    pub fn pilot(env: Env, pilot: Address) -> Pilot {
+        star::pilot(&env, &pilot)
+    }
+
+    pub fn claim_count(env: Env) -> u32 {
+        star::claim_count(&env)
+    }
+
+    /// Claimed stars in the order they were claimed, from number `start`.
+    pub fn claims(env: Env, start: u32, limit: u32) -> Vec<ClaimedStar> {
+        star::claims(&env, start, limit)
+    }
+
+    // --- Hunts ---------------------------------------------------------------
+
+    /// Opens a hunt and moves all its prizes into the contract. Returns its id.
+    pub fn create_hunt(env: Env, organiser: Address, hunt: NewHunt) -> Result<u32, Error> {
+        hunt::create(&env, organiser, hunt)
+    }
+
+    /// Joins a hunt. The nickname is public and stays on the chain.
+    pub fn join(env: Env, hunt_id: u32, player: Address, nickname: String) -> Result<(), Error> {
+        hunt::join(&env, hunt_id, player, nickname)
+    }
+
+    /// Proves that `player` found the star, and pays them. Returns their place.
+    ///
+    /// `signature` is made over [`Self::answer`] with the key hidden at the star.
+    pub fn solve(
+        env: Env,
+        hunt_id: u32,
+        player: Address,
+        signature: BytesN<64>,
+    ) -> Result<u32, Error> {
+        hunt::solve(&env, hunt_id, player, signature)
+    }
+
+    /// The exact bytes `player` must sign to solve a hunt.
+    pub fn answer(env: Env, hunt_id: u32, player: Address) -> Bytes {
+        hunt::answer(&env, hunt_id, &player)
+    }
+
+    /// After the end, sends the prizes nobody won back to the organiser. Anyone
+    /// may call it: the money can only go one way. Returns the amount.
+    pub fn refund(env: Env, hunt_id: u32) -> Result<i128, Error> {
+        hunt::refund(&env, hunt_id)
+    }
+
+    pub fn hunt(env: Env, hunt_id: u32) -> Option<Hunt> {
+        hunt::get(&env, hunt_id)
+    }
+
+    pub fn hunt_count(env: Env) -> u32 {
+        hunt::count(&env)
+    }
+
+    /// The players of a hunt in the order they joined, from number `start`.
+    pub fn players(env: Env, hunt_id: u32, start: u32, limit: u32) -> Vec<Player> {
+        hunt::players(&env, hunt_id, start, limit)
+    }
+}
