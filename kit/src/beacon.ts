@@ -24,19 +24,21 @@ export function beaconAt(until: number, ledger: number): Beacon {
   return { until, brightness: Math.min(1, left / (FULL_LIFE - 1)), daysLeft: left / LEDGERS_PER_DAY };
 }
 
-const record = (contract: string, name: string, ...numbers: [number, "i32" | "u32"][]) =>
+/** The ledger key of one of the contract's records: Key in its store.rs. */
+export const recordKey = (contract: string, name: string, ...rest: xdr.ScVal[]) =>
   xdr.LedgerKey.contractData(
     new xdr.LedgerKeyContractData({
       contract: new Address(contract).toScAddress(),
-      key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(name), ...numbers.map(([n, type]) => nativeToScVal(n, { type }))]),
+      key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(name), ...rest]),
       durability: xdr.ContractDataDurability.persistent,
     }),
   );
+const i32 = (n: number) => nativeToScVal(n, { type: "i32" });
 
 /** The ledger key of the claim on the star at (x, y). */
-export const claimKey = (contract: string, x: number, y: number) => record(contract, "Claim", [x, "i32"], [y, "i32"]);
+export const claimKey = (contract: string, x: number, y: number) => recordKey(contract, "Claim", i32(x), i32(y));
 /** The ledger key of claim number `id`, which its certificate needs. */
-export const claimNumberKey = (contract: string, id: number) => record(contract, "ClaimAt", [id, "u32"]);
+export const claimNumberKey = (contract: string, id: number) => recordKey(contract, "ClaimAt", nativeToScVal(id, { type: "u32" }));
 
 /** Reads beacons in one request, in the order given; null for a star nobody has
  *  claimed, or whose record is archived. At most 200 stars. */

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Account, Networks } from "@stellar/stellar-sdk";
+import { Account, Address, nativeToScVal, Networks } from "@stellar/stellar-sdk";
 import type { rpc } from "@stellar/stellar-sdk";
-import { beaconAt, claimKey, claimNumberKey, FULL_LIFE, LEDGERS_PER_DAY, readBeacons, relight } from "../src/beacon.ts";
+import { beaconAt, claimKey, claimNumberKey, FULL_LIFE, LEDGERS_PER_DAY, readBeacons, recordKey, relight } from "../src/beacon.ts";
 
 const CONTRACT = "CABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGCK3";
 const PAYER = "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJR";
@@ -13,6 +13,12 @@ test("records are looked up under the contract's own keys", () => {
   const inner = (key: ReturnType<typeof claimKey>) => hex(key.toXDR());
   assert.ok(inner(claimKey(CONTRACT, 1, -3)).includes("0000001000000001000000030000000f00000005436c61696d000000000000040000000100000004fffffffd"));
   assert.ok(inner(claimNumberKey(CONTRACT, 7)).includes("0000001000000001000000020000000f00000007436c61696d4174000000000300000007"));
+  const [two, five] = [2, 5].map((n) => nativeToScVal(n, { type: "u32" }));
+  assert.ok(inner(recordKey(CONTRACT, "Hunt", two)).includes("0000001000000001000000020000000f0000000448756e740000000300000002"));
+  assert.ok(inner(recordKey(CONTRACT, "Hints", two)).includes("0000001000000001000000020000000f0000000548696e74730000000000000300000002"));
+  assert.ok(inner(recordKey(CONTRACT, "Player", two, five)).includes("0000001000000001000000030000000f00000006506c61796572000000000003000000020000000300000005"));
+  const player = new Address("GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U").toScVal();
+  assert.ok(inner(recordKey(CONTRACT, "Pilot", player)).includes("0000001000000001000000020000000f0000000550696c6f740000000000001200000000000000008139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"));
 });
 
 test("a beacon dims with the life left in its record", () => {

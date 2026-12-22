@@ -1,6 +1,16 @@
 # Yonder on Stellar
 
-A star hunt that gets people onto Stellar. **Work in progress** for Stellar Hacks: Full Orbit.
+**Ten minutes. One room. Everyone's first Stellar transaction.**
+
+An organiser hides a prize at one star in a galaxy of 640 billion. Guests scan a code on the big
+screen, claim a star of their own, work out the clue and race to find the hidden one. The contract
+pays each finder at once. At the end, everyone's stars join into the group's own constellation.
+
+It is for clubs, workshops and hackathons that want newcomers to make a first Stellar transaction,
+with no wallet to install and nothing to buy.
+
+**Work in progress** for Stellar Hacks: Full Orbit. The site has been played through against a
+stand-in chain; it has not run against Stellar's test network yet.
 
 ## What works today
 
@@ -27,7 +37,15 @@ A star hunt that gets people onto Stellar. **Work in progress** for Stellar Hack
     number is Stellar's own. Anyone can relight any star, because Stellar lets anyone renew any
     record.
 
-There is no owner and no admin key. Not built yet: the website itself.
+- **The website** (`web`), made for phones and one big screen:
+  - **Players** join as guests, claim a home star, and filter the sky until the stars that fit the
+    clue light up.
+  - **Organisers** write the clue by ticking facts, and see how many stars fit it, so that it is
+    neither too easy nor hopeless. They can send hints while the hunt runs.
+  - **The big screen** shows ships arriving, stars claimed and prizes won as they happen, then the
+    constellation, which anyone can save as a poster.
+
+There is no owner and no admin key.
 
 ## How a hidden star stays hidden
 
@@ -44,7 +62,8 @@ Everything on a blockchain is public, so the contract never stores the star's co
    lock, so everyone can see that the hunt was fair.
 
 Turning coordinates into a key is slow on purpose, about a tenth of a second for each guess, so
-nobody can try every star. A clue that leaves only a few stars makes guessing easy, though.
+nobody can try the whole galaxy. A hunt plays in one patch of about 14,500 stars, though, and a
+script could try all of those in under half an hour.
 
 What this does not stop: a finder telling a friend, one person playing with several accounts,
 an organiser winning their own hunt, or an organiser setting a lock that no star opens (the
@@ -59,13 +78,17 @@ You need [Rust](https://rustup.rs) 1.91 or newer.
 cargo test
 ```
 
-For the website's half you need [Node](https://nodejs.org) 24 or newer:
+For the website you need [Node](https://nodejs.org) 24 or newer:
 
 ```sh
-cd kit
 npm ci --ignore-scripts
-npm run check && npm test
+npm test
+npm run dev
 ```
+
+Then open <http://localhost:5173>. Add `?rehearsal` before the `#` to try every screen without a
+network: `http://localhost:5173/?rehearsal#/organise`. Rehearsal is for development only and is
+not part of the built site.
 
 `tools/galaxy.sh` rebuilds `kit/galaxy.wasm` after a change to `crates/cosmos`.
 
@@ -77,7 +100,7 @@ stellar contract build
 cargo test -p yonder cost_of -- --ignored --nocapture
 ```
 
-Calls use under 1% of Stellar's limit on instructions, and drawing a certificate under 4%.
+Calls that change something use under 1% of Stellar's limit on instructions, and drawing a certificate under 4%.
 
 ## Upkeep
 

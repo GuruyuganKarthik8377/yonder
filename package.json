@@ -1,0 +1,11 @@
+{
+  "name": "yonder-stellar",
+  "private": true,
+  "license": "MIT",
+  "workspaces": ["kit", "web"],
+  "scripts": {
+    "dev": "npm run dev -w yonder-web",
+    "build": "npm run build -w yonder-web",
+    "test": "npm run check -w yonder-kit && npm test -w yonder-kit && npm test -w yonder-web"
+  }
+}

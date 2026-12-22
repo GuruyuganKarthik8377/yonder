@@ -1,0 +1,139 @@
+// A stand-in for Stellar that keeps everything in this browser, for trying the
+// screens without a network. It follows the contract's rules, and tabs share it.
+// Only the development server offers it.
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { answer } from "yonder-kit/hunt";
+import { Refusal, spot } from "./chain.ts";
+import type { Chain, Hunter, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+
+interface Saved {
+  hunts: (Omit<Snapshot, "hunt"> & { hunt: Omit<Snapshot["hunt"], "lock" | "prize"> & { lock: number[]; prize: string } })[];
+  claims: Record<string, string>;
+  pilots: Record<string, { stars: number; home: Place }>;
+}
+type Store = Pick<Storage, "getItem" | "setItem">;
+
+const KEY = "yonder rehearsal";
+
+export class Rehearsal implements Chain {
+  readonly contract = "CABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGCK3";
+  #store: Store;
+  #delay: number;
+  #exists: (x: number, y: number) => boolean;
+
+  constructor(store: Store, exists: (x: number, y: number) => boolean, delay = 900) {
+    this.#store = store;
+    this.#exists = exists;
+    this.#delay = delay;
+  }
+
+  #load = (): Saved => JSON.parse(this.#store.getItem(KEY) ?? '{"hunts":[],"claims":{},"pilots":{}}');
+
+  async #change<T>(work: (s: Saved, now: number) => T): Promise<Receipt & { value: T }> {
+    await new Promise((r) => setTimeout(r, this.#delay));
+    const saved = this.#load();
+    const value = work(saved, Math.floor(Date.now() / 1000));
+    this.#store.setItem(KEY, JSON.stringify(saved));
+    return { hash: "rehearsal", seconds: this.#delay / 1000, value };
+  }
+
+  async snapshot(id: number): Promise<Snapshot | null> {
+    const { hunts, pilots } = this.#load();
+    const h = hunts[id];
+    if (!h) return null;
+    return {
+      ...h,
+      hunt: { ...h.hunt, lock: new Uint8Array(h.hunt.lock), prize: BigInt(h.hunt.prize) },
+      crew: h.crew.map((p) => ({ ...p, home: pilots[p.address]?.home ?? null })),
+    };
+  }
+
+  async claimed(stars: Place[]) {
+    const { claims } = this.#load();
+    return new Set(stars.map(spot).filter((s) => claims[s]));
+  }
+
+  certificate = async () => null;
+  fund = async () => new Promise<void>((r) => setTimeout(r, this.#delay));
+  link = () => "";
+
+  async createHunt(organiser: Keypair, r: Rules) {
+    const { value, ...receipt } = await this.#change((s, now) => {
+      if (r.endsAt <= now || r.endsAt - now > 90 * 86400) throw new Refusal(6);
+      if (!r.title || r.title.length > 60 || !r.clue || r.clue.length > 280) throw new Refusal(5);
+      if (r.prize < 0n || r.places < 1 || r.places > 1000) throw new Refusal(4);
+      const id = s.hunts.length;
+      s.hunts.push({
+        hunt: { ...r, id, lock: [...r.lock], prize: String(r.prize), organiser: organiser.publicKey(), startedAt: now, players: 0, finders: 0, refunded: false },
+        hints: [], crew: [], revealed: null,
+      });
+      return id;
+    });
+    return { ...receipt, id: value };
+  }
+
+  join = (player: Keypair, id: number, nickname: string) => this.#change((s, now) => {
+    const h = open(s, id, now), address = player.publicKey();
+    if (h.crew.some((p) => p.address === address)) throw new Refusal(9);
+    if (!/^[A-Za-z0-9 _-]{1,20}$/.test(nickname) || !/[A-Za-z0-9]/.test(nickname)) throw new Refusal(5);
+    if ((s.pilots[address]?.stars ?? 0) < h.hunt.minStars) throw new Refusal(16);
+    h.crew.push({ address, nickname, joinedAt: now, place: 0, solvedAt: 0, home: null } satisfies Hunter);
+    h.hunt.players++;
+  });
+
+  claim = (pilot: Keypair, star: Place) => this.#change((s) => {
+    if (s.claims[spot(star)]) throw new Refusal(2);
+    if (!this.#exists(star.x, star.y)) throw new Refusal(1);
+    const address = pilot.publicKey();
+    s.claims[spot(star)] = address;
+    s.pilots[address] = { stars: (s.pilots[address]?.stars ?? 0) + 1, home: { x: star.x, y: star.y } };
+  });
+
+  async solve(player: Keypair, id: number, signature: Uint8Array) {
+    const { value, ...receipt } = await this.#change((s, now) => {
+      const h = open(s, id, now), me = h.crew.find((p) => p.address === player.publicKey());
+      if (!me) throw new Refusal(10);
+      if (me.place) throw new Refusal(11);
+      if (h.hunt.finders >= h.hunt.places) throw new Refusal(12);
+      const lock = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(new Uint8Array(h.hunt.lock)));
+      if (!lock.verify(answer(this.contract, id, me.address), signature)) throw new Refusal(0, "That is not the hidden star.");
+      me.solvedAt = now;
+      return (me.place = ++h.hunt.finders);
+    });
+    return { ...receipt, place: value };
+  }
+
+  hint = (organiser: Keypair, id: number, text: string) => this.#change((s, now) => {
+    const h = mine(open(s, id, now), organiser);
+    if (!text || text.length > 140) throw new Refusal(5);
+    if (h.hints.length >= 10) throw new Refusal(17);
+    h.hints.push({ at: now, text });
+  });
+
+  reveal = (organiser: Keypair, id: number, star: Place) => this.#change((s, now) => {
+    mine(over(s, id, now), organiser).revealed = { x: star.x, y: star.y };
+  });
+
+  refund = (_: Keypair, id: number) => this.#change((s, now) => {
+    const h = over(s, id, now);
+    if (h.hunt.refunded) throw new Refusal(13);
+    h.hunt.refunded = true;
+  });
+}
+
+function find(s: Saved, id: number) {
+  if (!s.hunts[id]) throw new Refusal(3);
+  return s.hunts[id];
+}
+function open(s: Saved, id: number, now: number) {
+  if (now >= find(s, id).hunt.endsAt) throw new Refusal(7);
+  return find(s, id);
+}
+function over(s: Saved, id: number, now: number) {
+  if (now < find(s, id).hunt.endsAt) throw new Refusal(8);
+  return find(s, id);
+}
+function mine(h: Saved["hunts"][number], organiser: Keypair) {
+  if (h.hunt.organiser !== organiser.publicKey()) throw new Refusal(0, "Only the organiser can do this.");
+  return h;
+}

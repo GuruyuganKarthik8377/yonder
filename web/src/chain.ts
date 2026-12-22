@@ -1,0 +1,117 @@
+// The site's view of the chain. stellar.ts is the real thing; rehearsal.ts is a
+// stand-in with the same rules, for trying the screens without a network.
+import type { Keypair } from "@stellar/stellar-sdk";
+
+export interface Place {
+  x: number;
+  y: number;
+}
+
+export interface Rules {
+  title: string;
+  clue: string;
+  lock: Uint8Array;
+  /** The prize for each finder, in stroops. */
+  prize: bigint;
+  /** How many finders win. */
+  places: number;
+  /** Unix seconds. */
+  endsAt: number;
+  /** Certificates a player needs to join. */
+  minStars: number;
+}
+
+export interface Hunt extends Rules {
+  id: number;
+  organiser: string;
+  startedAt: number;
+  players: number;
+  finders: number;
+  refunded: boolean;
+}
+
+export interface Hunter {
+  address: string;
+  nickname: string;
+  joinedAt: number;
+  /** 1 for the first finder; 0 while still looking. */
+  place: number;
+  solvedAt: number;
+  /** Their latest claimed star. */
+  home: Place | null;
+}
+
+/** Everything about a hunt, read in one go. */
+export interface Snapshot {
+  hunt: Hunt;
+  hints: { at: number; text: string }[];
+  crew: Hunter[];
+  revealed: Place | null;
+}
+
+/** A finished transaction. */
+export interface Receipt {
+  hash: string;
+  /** From sending it to seeing it in a ledger. */
+  seconds: number;
+}
+
+export interface Chain {
+  readonly contract: string;
+  snapshot(hunt: number): Promise<Snapshot | null>;
+  /** Which of these stars are claimed, as "x,y". At most 200. */
+  claimed(stars: Place[]): Promise<Set<string>>;
+  /** The certificate for a claimed star, as a picture's address, or null. */
+  certificate(star: Place): Promise<string | null>;
+  /** Makes an account and fills it with test money. */
+  fund(address: string): Promise<void>;
+  createHunt(organiser: Keypair, rules: Rules): Promise<Receipt & { id: number }>;
+  join(player: Keypair, hunt: number, nickname: string): Promise<Receipt>;
+  claim(pilot: Keypair, star: Place): Promise<Receipt>;
+  solve(player: Keypair, hunt: number, signature: Uint8Array): Promise<Receipt & { place: number }>;
+  hint(organiser: Keypair, hunt: number, text: string): Promise<Receipt>;
+  reveal(organiser: Keypair, hunt: number, star: Place): Promise<Receipt>;
+  refund(caller: Keypair, hunt: number): Promise<Receipt>;
+  /** A page about a transaction, or "" in a rehearsal. */
+  link(receipt: Receipt): string;
+}
+
+/** What the contract refuses, by its error number, in words for a player. */
+export const REFUSALS: Record<number, string> = {
+  1: "There is no star there.",
+  2: "Someone claimed this star just before you. Pick another.",
+  3: "This hunt does not exist. Check the link.",
+  4: "The prize or the number of winners is not allowed.",
+  5: "Use letters, numbers, spaces and dashes only, and keep it short.",
+  6: "A hunt must end in the future, within 90 days.",
+  7: "This hunt has ended.",
+  8: "This hunt is still running.",
+  9: "You are already in this hunt.",
+  10: "Join the hunt first.",
+  11: "You have already found this star.",
+  12: "Every prize has been won.",
+  13: "The leftover prizes have already gone back.",
+  14: "There is no such certificate.",
+  15: "Certificates cannot be moved.",
+  16: "This hunt is for players with more certificates. Claim more stars first.",
+  17: "This hunt has no room for more hints.",
+};
+
+/** An error whose message is fit to show as it is. */
+export class Refusal extends Error {
+  /** The contract's error number, or 0 for everything else. */
+  readonly code: number;
+  constructor(code: number, message = REFUSALS[code]) {
+    super(message ?? "The contract refused this.");
+    this.code = code;
+  }
+}
+
+/** Any failure as a sentence for the player. */
+export function plain(error: unknown): string {
+  if (error instanceof Refusal) return error.message;
+  console.error(error);
+  return navigator.onLine === false ? "You are offline. Reconnect and try again." : "Stellar did not answer. Please try again.";
+}
+
+export const spot = (p: Place) => `${p.x},${p.y}`;

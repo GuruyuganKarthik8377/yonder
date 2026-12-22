@@ -17,6 +17,5 @@ jobs:
           node-version: 24
       - run: tools/galaxy.sh
       - run: npm ci --ignore-scripts
-        working-directory: kit
-      - run: npm run check && npm test
-        working-directory: kit
+      - run: npm test
+      - run: npm run build
