@@ -126,8 +126,8 @@ VITE_CONTRACT=C... node test/crowd.ts 60
 ```
 
 On 22 December 2026, 60 test accounts on one connection joined, claimed and won at the same time.
-Every one succeeded: joining took 7 seconds for most and 13 for the slowest. These were scripted
-accounts, not people.
+Every one succeeded, most of them in about 5 seconds a step and the slowest in 11. These were
+scripted accounts, not people.
 
 ## What it costs
 

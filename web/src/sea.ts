@@ -45,7 +45,7 @@ export class Sea {
   readonly stars: System[];
   /** Called with the star nearest to a tap, among those that can be picked. */
   onpick: (s: System) => void = () => {};
-  /** Slow drift for a screen nobody touches. */
+  /** Sways slowly and shows every star: for a screen nobody touches. */
   drifting = false;
 
   #centre: Place;
@@ -163,7 +163,7 @@ export class Sea {
   }
 
   home() {
-    Object.assign(this.#goal, { x: 0, y: 0, far: this.#camera.aspect < 0.8 ? 330 : 270 });
+    Object.assign(this.#goal, { x: 0, y: 0, far: this.drifting ? 345 : this.#camera.aspect < 0.8 ? 330 : 270 });
   }
 
   /** Tells it how much of the bottom is covered. The stage moves the picture up. */
@@ -189,7 +189,7 @@ export class Sea {
   /** Moves the camera and the tags. The stage calls it every frame while the sea shows. */
   update(t: number, since: number) {
     const dt = Math.min(0.1, since), look = this.#look, goal = this.#goal, k = this.#calm ? 1 : 1 - Math.exp(-dt * 3.2);
-    if (this.drifting && !this.#calm) goal.turn += dt * 0.018;
+    if (this.drifting && !this.#calm) goal.turn = 0.14 * Math.sin(t * 0.05); // a sway, so the bright heart of the galaxy stays clear of the words
     for (const f of ["x", "y", "far", "turn"] as const) look[f] += (goal[f] - look[f]) * k;
     const tilt = this.#tilt(), camera = this.#camera;
     camera.up.set(Math.sin(look.turn) * Math.cos(tilt), Math.cos(look.turn) * Math.cos(tilt), Math.sin(tilt));
