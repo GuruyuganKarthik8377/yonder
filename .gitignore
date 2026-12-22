@@ -7,3 +7,5 @@
 test_snapshots/
 node_modules/
 dist/
+# music for private listening: not ours to publish
+local-media/
