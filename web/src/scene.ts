@@ -1263,7 +1263,7 @@ export class Stage {
     if (this.drift || this.driftV) this.applyDrift();
     this.labelsEl.style.visibility = this.mode === "system" && this.layers.labels ? "visible" : "hidden";
     this.labelsEl.style.opacity = this.ships?.shot !== 3 && (this.ships?.cinematic || this.ships?.resting) ? "0" : ""; // a clean picture for the wide shot after docking
-    this.bloom.strength = (this.mode === "horizon" || this.mode === "sea" ? 0.42 : 0.7) + this.flash;
+    this.bloom.strength = (this.mode === "horizon" ? 0.42 : this.mode === "sea" ? 0.3 : 0.7) + this.flash;
     this.bloom.threshold = this.mode === "system" ? 0.8 : 0.55; // sunlit cloud and ice are bright without glowing
     this.composer.render();
   }

@@ -39,13 +39,26 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
     number is Stellar's own. Anyone can relight any star, because Stellar lets anyone renew any
     record.
 
-- **The website** (`web`), made for phones and one big screen:
-  - **Players** join as guests, claim a home star, and filter the sky until the stars that fit the
-    clue light up.
-  - **Organisers** write the clue by ticking facts, and see how many stars fit it, so that it is
-    neither too easy nor hopeless. They can send hints while the hunt runs.
-  - **The big screen** shows ships arriving, stars claimed and prizes won as they happen, then the
-    constellation, which anyone can save as a poster.
+- **The website** (`web`), a 3D world that runs in the browser:
+  - **Explore.** Fly from a sunrise to a star, visit its planets, dock a lander at a ring station.
+    Claim the star and the contract's certificate appears on the spot. *Ask the chain* has the
+    contract work out the same star, and compares every value with the browser's.
+  - **Hunt**, on a phone. Join with a nickname, claim a home star, then match the clue until only
+    the stars that fit are lit. Fly from one to the next and search until one opens.
+  - **Host.** Write the clue by ticking facts, with a count of how many stars fit it, so that it is
+    neither too easy nor hopeless. Send hints while the hunt runs.
+  - **The big screen** shows ships arriving, stars claimed and prizes won as they happen. At the
+    end it flies the room to the hidden star, then draws everyone's stars as one constellation,
+    which anyone can save as a poster.
+
+| | |
+|---|---|
+| ![The big screen during a hunt](docs/screens/big-screen.jpg) | ![Arriving at a star](docs/screens/arrival.jpg) |
+| The big screen during a hunt | Arriving at a star |
+| ![The organiser's page, over the star being hidden](docs/screens/organise.jpg) | ![Ask the chain](docs/screens/ask-the-chain.jpg) |
+| Hiding a star | Ask the chain: 77 values, worked out twice |
+
+The names in these pictures are test accounts we made, not real players.
 
 There is no owner and no admin key.
 
@@ -118,24 +131,32 @@ accounts, not people.
 
 ## What it costs
 
-Nearly all of a transaction's cost is rent for storing its records. On 22 December 2026 the test
-network held more data than its target, which multiplies rent: joining cost about 200 test XLM and
-claiming about 190, out of the 10,000 a guest is given. The rent rate on the public network was
-about 2,800 times lower that day, which would put each at around 0.1 to 0.2 XLM. That is worked
-out from the network's settings, not measured.
+Nearly all of a transaction's cost is rent for storing its records, paid up front. On 22 December
+2026 the test network's rent was thousands of times the public network's, because it held more data
+than its target. That day a join cost 80 test XLM, a claim 77 and opening a hunt 140, out of the
+10,000 a guest is given. On the public network a join or a claim should cost well under 1 XLM. That is
+worked out from the network's settings, not measured.
 
 ## Upkeep
 
-Stellar archives contracts that are not renewed, after 7 days on the test network and 120 days on
-the public one. Players never pay for this; whoever runs the contract renews it with
-`stellar contract extend`.
+A claim's record starts with 45 days of life on the test network (120 on the public one). Its
+beacon dims as they run out, and anyone can relight it. An archived record is not lost: it can be
+restored. The contract itself must be renewed too, after 7 days on the test network. Players never
+pay for that; whoever runs the contract does, with `stellar contract extend`.
 
 ## Where it comes from
 
-Yonder began as a game for Gno.land, built before this hackathon opened on 14 December 2026.
-The game idea and the design of the universe come from that version. The Rust code here is new,
-written from 22 December 2026, and star hunts are a new idea made for Stellar. `crates/cosmos/tests/golden.rs` checks it against values from the
-original, so the stars are the same ones.
+Yonder began as a game for Gno.land, and this hackathon opened on 14 December 2026.
+
+- **From before.** The game idea, the design of the universe, and the 3D world of the website: the
+  title, flight, planets, lander, ring station, narration and look. Harihara Srinivas T made that 3D
+  world for the Gno version, from 9 December 2026, and it is used here with permission.
+- **New for Stellar**, from 22 December 2026: all the Rust code, the contract, certificates,
+  beacons, star hunts and their pages, the star sea they are played in, and everything in the site
+  that talks to a blockchain.
+
+`crates/cosmos/tests/golden.rs` checks the Rust universe against values from the original, so the
+stars are the same ones. [CREDITS.md](CREDITS.md) lists what others made, including the voices.
 
 ## Licence
 

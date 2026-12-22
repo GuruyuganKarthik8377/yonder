@@ -149,12 +149,13 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
     table.replaceChildren(h("tr", {}, ...["Player", "Home star", "Found it", "Time taken"].map((t) => h("th", {}, t))),
       ...live.crew.map((p) => h("tr", {}, h("td", {}, p.nickname), h("td", {}, p.home ? galaxy.systemAt(p.home.x, p.home.y)!.name : "-"), h("td", {}, p.place ? nth(p.place) : "-"), h("td", {}, p.place ? clockText(p.solvedAt - p.joinedAt) : "-"))));
 
-    const next = nextHint(stars, star, secret!.said), said = live.hints.map((t) => h("p.hint", {}, t.text));
+    const offer = nextHint(stars, star, secret!.said), fit = (...more: Fact[]) => matching(stars, say(star, [...secret!.said, ...more])).length;
+    const next = offer && fit(offer) < fit() ? offer : null; // a hint that rules nothing out is no help
+    const said = live.hints.map((t) => h("p.hint", {}, t.text));
     if (!hints.querySelector(".busy") && document.activeElement !== custom) {
-      const before = matching(stars, say(star, secret!.said)).length;
       const ready = next && h("button.contact-button", { onclick: () => give(ready!, sentence(say(star, [next]), next), next) }, "Give this hint");
       const send = h("button.contact-button", {}, "Send");
-      hints.replaceChildren(...said, ...(over() ? [] : [...(next ? [h("div.next", {}, h("p", {}, sentence(say(star, [next]), next), h("small", {}, `Leaves ${plural(matching(stars, say(star, [...secret!.said, next])).length, "star")} of the ${before} that fit now`)), ready)] : []), h("form.row", { onsubmit: (e: Event) => (e.preventDefault(), custom.value.trim() && give(send, custom.value.trim())) }, custom, send)]));
+      hints.replaceChildren(...said, ...(over() ? [] : [...(next ? [h("div.next", {}, h("p", {}, sentence(say(star, [next]), next), h("small", {}, `Leaves ${fit(next)} of the ${fit()} stars that fit now`)), ready)] : []), h("form.row", { onsubmit: (e: Event) => (e.preventDefault(), custom.value.trim() && give(send, custom.value.trim())) }, custom, send)]));
     }
 
     if (!finish.querySelector(".busy")) {

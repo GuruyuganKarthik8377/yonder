@@ -4,7 +4,7 @@
 
 /* the journey's own controls step aside */
 body.hunting :is(#journey, #cue, #shipHint, #skipBtn, #ccBtn, #walletBtn, .site-footer, .opening__live) { display: none; }
-body.hunting--screen :is(.site-header, .vignette) { display: none; }
+body.hunting--screen .site-header { display: none; }
 body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; translate: none; height: auto; background: #5b2a86; text-align: center; font-size: 12px; z-index: 9; }
 
 .hunt { position: fixed; inset: 0; z-index: 5; pointer-events: none; font: 400 16px/1.45 var(--para); letter-spacing: 0.01em; }
@@ -37,6 +37,7 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 
 .hunt__bar { position: absolute; top: 86px; left: 24px; display: flex; gap: 14px; text-shadow: var(--log-shadow); }
 .hunt__bar strong { font-weight: 400; }
+.opening:not(.opening--gone) ~ .hunt .hunt__bar strong { visibility: hidden; } /* the title says it already */
 .hunt .clock { color: var(--gold); font-variant-numeric: tabular-nums; }
 .hunt .sheet { position: absolute; left: 24px; bottom: 24px; width: 27rem; max-height: calc(100dvh - 150px); display: grid; gap: 13px; padding: 20px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; background: var(--glass); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid var(--hair); scrollbar-width: none; }
 .hunt .sheet h2 { font-size: 25px; }
@@ -103,7 +104,8 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 
 /* ---------- the big screen: sized to be read from the back of a room ---------- */
 body.hunting--screen .hunt { text-shadow: 0 0 14px #000, 0 0 4px #000; }
-body.hunting--screen .hunt::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(4, 4, 9, 0.7), transparent 40%), linear-gradient(0deg, rgba(4, 4, 9, 0.7), transparent 28%); }
+/* shade behind the words, but under the names of the stars */
+body.hunting--screen .vignette { z-index: 2; background: linear-gradient(90deg, rgba(4, 4, 9, 0.7), transparent 40%), linear-gradient(0deg, rgba(4, 4, 9, 0.7), transparent 28%); transition: opacity 0.6s; }
 .hunt .brief { position: absolute; left: 2.6vw; top: 4vh; width: min(38vw, 44rem); display: grid; gap: 1.4vh; }
 .hunt .brief h1 { font-size: clamp(2rem, 3.6vw, 4.4rem); font-weight: 200; }
 .hunt .brief .clue { font-size: clamp(1.1rem, 1.7vw, 2rem); }
@@ -136,7 +138,7 @@ body.hunting--screen .hunt::before { content: ""; position: absolute; inset: 0; 
 .hunt .finale p { color: var(--soft); font-size: clamp(1rem, 1.5vw, 1.8rem); }
 .hunt .finale .contact-button { margin-top: 1vh; pointer-events: auto; }
 .hunt.unveiling > * { opacity: 0; transition: opacity 0.4s; }
-body.hunting--screen .hunt.unveiling::before { opacity: 0; }
+body:has(.hunt.unveiling) .vignette { opacity: 0; }
 .hunt.lost .tally::after { content: " · Stellar is not answering, still trying"; color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) { :is(.hunt, #tags) *, .contact-button.busy { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; } }

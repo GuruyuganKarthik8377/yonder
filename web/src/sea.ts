@@ -19,7 +19,7 @@ void main() {
   vec4 at = modelViewMatrix * vec4(position, 1.0);
   float twinkle = 0.85 + 0.15 * sin(time * (0.6 + seed) + seed * 40.0);
   float pulse = lit > 1.5 ? 1.25 + 0.3 * sin(time * 3.0 + seed * 6.0) : 1.0;
-  vTint = tint * (lit < 0.5 ? 0.13 : lit < 1.5 ? 0.75 * twinkle : 1.25);
+  vTint = tint * (lit < 0.5 ? 0.13 : lit < 1.5 ? 0.6 * twinkle : 1.25);
   gl_PointSize = clamp(scale * size * pulse * (lit > 1.5 ? 2.3 : 1.0) / -at.z, lit > 1.5 ? 9.0 : 1.4, 90.0);
   gl_Position = projectionMatrix * at;
 }`;
@@ -54,6 +54,7 @@ export class Sea {
   #labels: HTMLElement;
   #pix: { value: number };
   #lit: THREE.BufferAttribute;
+  #outside: THREE.BufferAttribute;
   #uniforms = { time: { value: 0 }, scale: { value: 600 } };
   #index = new Map<string, number>();
   #look = { x: 0, y: 0, far: 380, turn: 0 };
@@ -77,7 +78,7 @@ export class Sea {
     const faint = 1 / (REACH * 1.2);
     this.#lit = this.#points(stars.map((s) => ({ x: s.x, y: s.y, cls: s.star.cls })), colors, () => 1);
     // Neighbours fade with distance, so the patch has no edge.
-    this.#points(around, colors, (x, y) => 0.55 * Math.max(0, Math.min(1, (REACH * 2.2 - Math.hypot(x, y)) * faint)));
+    this.#outside = this.#points(around, colors, (x, y) => 0.55 * Math.max(0, Math.min(1, (REACH * 2.2 - Math.hypot(x, y)) * faint)));
     stars.forEach((s, i) => this.#index.set(spot(s), i));
     this.#touch();
   }
@@ -119,7 +120,8 @@ export class Sea {
       const i = this.#index.get(spot(s));
       if (i !== undefined) lit[i] = 2;
     }
-    this.#lit.needsUpdate = true;
+    (this.#outside.array as Float32Array).fill(stars ? 0 : 1);
+    this.#lit.needsUpdate = this.#outside.needsUpdate = true;
   }
 
   /** Puts elements beside stars. */
