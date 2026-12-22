@@ -24,6 +24,7 @@ function key(name: string): Keypair {
   return fresh;
 }
 
+export const hasGuest = () => !!read<string>(`yonder ${as} key`);
 export const guest = (): Keypair => key(`yonder ${as} key`);
 export const organiser = (): Keypair => key("yonder organiser key");
 

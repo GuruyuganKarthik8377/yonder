@@ -142,5 +142,9 @@ export class Galaxy {
 /** The token id of a star's certificate: the contract's token_id(). */
 export const certificateId = (x: number, y: number): bigint => BigInt(y + MAX_COORD) * BigInt(2 * MAX_COORD + 1) + BigInt(x + MAX_COORD);
 
+const CLASS_POINTS = [50, 25, 10, 4, 3, 2, 1];
+/** What claiming a star is worth: points() in the contract's star.rs. */
+export const points = (s: System): number => CLASS_POINTS[s.star.cls] + 10 * s.planets.filter((p) => p.habitable).length;
+
 const inside = (c: number) => Number.isInteger(c) && Math.abs(c) <= MAX_COORD;
 const text = (codes: Float64Array) => String.fromCharCode(...codes);

@@ -14,3 +14,8 @@ export const CONTRACT: string = import.meta.env?.VITE_CONTRACT ?? "CDJ77A6447NZP
 
 /** One XLM, in the contract's smallest unit. */
 export const XLM = 10_000_000n;
+
+/** About how often Stellar closes a ledger. One ledger is one planet day. */
+export const LEDGER_MS = 5000;
+
+export const COORD_MAX = 1_000_000;

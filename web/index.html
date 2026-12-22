@@ -1,15 +1,175 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="viewport">
   <head>
-    <meta charset="utf-8" />
+    <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#05060d" />
-    <title>Yonder: a star hunt on Stellar</title>
-    <meta name="description" content="Ten minutes. One room. Everyone's first Stellar transaction." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='6' fill='%23ffd479'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5' fill='none' stroke='%23ffd479' stroke-width='1.5' transform='rotate(-20 16 16)'/%3E%3C/svg%3E" />
+    <meta name="theme-color" content="#0b0a10" />
+    <meta name="description" content="Hide a prize at one star in a galaxy of 640 billion, and let a room full of people race to find it. No wallet needed. On Stellar." />
+    <title>Yonder · A star hunt on Stellar</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Yonder" />
+    <meta property="og:title" content="Yonder · A star hunt on Stellar" />
+    <meta property="og:description" content="Hide a prize at one star in a galaxy of 640 billion, and let a room full of people race to find it. No wallet needed." />
+    <meta property="og:image" content="%VITE_SITE%/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Sunrise over a planet's edge, a ring station above it, and the title Yonder: 640 billion stars." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23ffe3bd' stroke-width='2'%3E%3Crect width='32' height='32' rx='7' fill='%230b0a10' stroke='none'/%3E%3Cpath transform='rotate(-20 16 17)' d='M3 17A13 4.5 0 0 1 29 17'/%3E%3Ccircle cx='16' cy='17' r='6.5' fill='%230b0a10'/%3E%3Cpath transform='rotate(-20 16 17)' d='M3 17A13 4.5 0 0 0 29 17'/%3E%3C/svg%3E" />
   </head>
-  <body>
-    <main id="app"></main>
+  <body class="page">
+    <canvas id="snap" class="snap" aria-hidden="true" hidden></canvas>
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <div id="fade" class="fade" aria-hidden="true"></div>
+    <div id="labels" aria-label="Planets"></div>
+    <div id="pilots" aria-label="Explorers on the map"></div>
+    <div id="tags" aria-hidden="true" hidden></div>
+
+    <!-- Opening (Act 0) -->
+    <section id="opening" class="opening">
+      <div class="opening__header">
+        <h1 class="opening__title" id="openTitle" aria-label="Yonder. 640 billion stars">
+          <span class="opening__word" aria-hidden="true"><i style="--i: -5">Y</i><i style="--i: -3">o</i><i style="--i: -1">n</i><i style="--i: 1">d</i><i style="--i: 3">e</i><i style="--i: 5">r</i></span>
+          <span class="opening__line" aria-hidden="true">640 billion stars</span>
+        </h1>
+        <p class="opening__subtitle">Every star computed, never stored. Some have never been seen.</p>
+        <p class="opening__start"><button class="contact-button opening__start-button" id="beginBtn" data-gone>Begin the expedition</button><a class="contact-button opening__host" href="#/organise">Host a star hunt</a><span class="opening__more"><button class="opening__roll" data-act="joinhunt">Join a hunt</button><button class="opening__roll" data-act="mine">Find the star for your name</button></span></p>
+      </div>
+      <p class="opening__status" id="status">Computing the universe</p>
+      <dl class="opening__live" aria-label="Live">
+        <div><dt>First jump</dt><dd id="olTarget">—</dd><dd class="sub" id="olTargetSub"></dd><dd id="olMap"></dd><dd><button class="opening__roll" id="olRoll">Pick another star</button></dd></div>
+        <div id="olChainCell"><dt>Stellar</dt><dd><i class="pulse" aria-hidden="true"></i><span id="olChain">—</span></dd><dd class="sub" id="olChainSub"></dd></div>
+        <div id="olDiscoCell" hidden><dt>Latest discovery</dt><dd id="olDisco"></dd><dd class="sub" id="olDiscoSub"></dd></div>
+      </dl>
+    </section>
+
+    <!-- The log: the titles and narration of every scene -->
+    <section id="log" class="log log--earth" aria-live="polite">
+      <h2 class="log__q" id="logQ"></h2>
+      <div class="log__body" id="logBody"></div>
+      <div class="log__data" id="logData"></div>
+      <div class="log__actions" id="logActions"></div>
+    </section>
+
+    <div id="card" class="card" aria-hidden="true"></div>
+    <aside class="dossier" id="dossier" aria-label="Star record"></aside>
+
+    <!-- Header -->
+    <header class="site-header">
+      <a href="#" id="brand" class="brand" aria-label="Yonder, back to the beginning">
+        <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <!-- ringed planet: the far half of the ring, the planet over it, then the near half -->
+          <g class="brand__outline">
+            <path pathLength="1" transform="rotate(-20 32 34)" d="M5 34A27 8 0 0 1 59 34" />
+          </g>
+          <circle class="brand__disc" cx="32" cy="34" r="12" />
+          <g class="brand__outline">
+            <path pathLength="1" d="M32 22a12 12 0 1 1 0 24a12 12 0 1 1 0-24z" />
+            <path pathLength="1" transform="rotate(-20 32 34)" d="M5 34A27 8 0 0 0 59 34" />
+          </g>
+          <g class="brand__faces">
+            <path d="M52 4l1.3 5.2 5.2 1.3-5.2 1.3L52 17l-1.3-5.2-5.2-1.3 5.2-1.3z" />
+          </g>
+        </svg>
+        <span class="brand__word">Yonder</span>
+      </a>
+      <div class="site-actions">
+        <button class="sound-toggle" id="soundBtn" aria-pressed="true" aria-label="Sound (M)" title="Sound (M)">
+          <span class="sound-toggle__bars"><i></i><i></i><i></i><i></i><i></i></span>
+        </button>
+        <span class="lang-switch-group">
+          <button class="lang-switch" id="ccBtn" aria-pressed="true" aria-label="Subtitles" title="Subtitles">CC</button>
+          <button class="lang-switch" id="skipBtn" aria-label="Skip the intro" title="Skip the intro (Esc)">Skip</button>
+        </span>
+        <button class="contact-button contact-button--corner" id="walletBtn" title="Your guest account">No wallet needed</button>
+      </div>
+    </header>
+
+    <!-- Journey: the chapter arc -->
+    <nav class="journey" id="journey" aria-label="Chapters">
+      <svg class="journey__arc" viewBox="0 0 260 26" aria-hidden="true" focusable="false"><path d="M0 20A610 610 0 0 1 260 20" /></svg>
+      <ol class="journey__steps" id="steps"></ol>
+      <p class="journey__label" id="journeyLabel">00 · Beginning</p>
+    </nav>
+
+
+    <button class="ship-hint" id="shipHint" type="button"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Fly the lander</span></button>
+    <button class="scroll-cue" id="cue" hidden>
+      <svg viewBox="0 0 22 42" width="22" height="42" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+        <path class="scroll-cue__arrow scroll-cue__arrow--up" d="M7 6 11 2 15 6" />
+        <rect x="4" y="10" width="14" height="22" rx="7" />
+        <path class="scroll-cue__wheel" d="M11 14v4" />
+        <path class="scroll-cue__arrow scroll-cue__arrow--down" d="M7 36 11 40 15 36" />
+      </svg>
+      <span class="u-visually-hidden">Next scene (or scroll, swipe or use the arrow keys)</span>
+    </button>
+
+    <div class="pilot-hud" id="pilotHud" hidden>
+      <i class="pilot-hud__mark" data-mark aria-hidden="true"><span>Refuel here</span></i>
+      <p class="pilot-hud__state" data-state aria-live="polite">Free flight</p>
+      <dl class="pilot-hud__read">
+        <div data-r="speed"><dt>Speed</dt><dd>—</dd></div>
+        <div data-r="near"><dt>Nearest</dt><dd>—</dd></div>
+        <div data-r="star"><dt>Star</dt><dd>—</dd></div>
+        <div data-r="line"><dt>Line up</dt><dd>—</dd></div>
+        <div data-r="align"><dt>Alignment</dt><dd>—</dd></div>
+        <div data-r="spin"><dt>Roll you / port</dt><dd>—</dd></div>
+        <div data-r="dist"><dt>Range to port</dt><dd>—</dd></div>
+      </dl>
+      <section class="pilot-hud__land" data-land hidden aria-live="polite"></section>
+      <section class="pilot-keys" aria-label="Flight controls">
+        <p class="pilot-keys__t">Controls</p>
+        <dl>
+          <div><dt><kbd data-key="KeyW">W</kbd><kbd data-key="KeyS">S</kbd></dt><dd>Thrust forward / back</dd></div>
+          <div><dt><kbd data-key="KeyA">A</kbd><kbd data-key="KeyD">D</kbd></dt><dd>Slide left / right</dd></div>
+          <div><dt><kbd data-key="KeyR">R</kbd><kbd data-key="KeyF">F</kbd></dt><dd>Up / down, hover</dd></div>
+          <div><dt><kbd data-key="ArrowUp ArrowDown ArrowLeft ArrowRight">↑ ↓ ← →</kbd></dt><dd>Steer (or drag)</dd></div>
+          <div><dt><kbd data-key="KeyQ">Q</kbd><kbd data-key="KeyE">E</kbd></dt><dd>Roll</dd></div>
+          <div><dt><kbd data-key="Space">Space</kbd></dt><dd>Brake</dd></div>
+          <div><dt><kbd data-key="ShiftLeft ShiftRight">Shift</kbd></dt><dd>Boost · cruise in open space</dd></div>
+          <div><dt><kbd data-key="KeyL">L</kbd></dt><dd>Land, near a planet</dd></div>
+          <div><dt><kbd data-key="KeyC">C</kbd></dt><dd>Change view</dd></div>
+          <div><dt><kbd data-key="KeyH">H</kbd></dt><dd>Show or hide this list</dd></div>
+          <div><dt><kbd data-key="Escape">Esc</kbd></dt><dd>Leave</dd></div>
+        </dl>
+        <p class="pilot-hud__hint">To land, fly to a planet and press L within 20 km, or do it yourself: the assist slows your fall, so just let go and settle down. Hold R to hover. To dock, point at the hub: the assist holds your nose and the spin, you slide to "on axis" with A / D, R / F and close in under 15 m/s. Inside 1 km the assist also steers you onto the axis and slows you down.<span data-tank> The jump left the tank under half full: dock once to fill it, and fuel is no limit after that.</span></p>
+      </section>
+      <div class="fuel" data-fuel="ok" role="meter" aria-label="Fuel" aria-valuemin="0" aria-valuemax="100"><span>Fuel</span><i></i><b>—</b></div>
+      <div class="pilot-hud__btns">
+        <button class="contact-button pilot-hud__thrust" data-pilot="thrust">Thrust</button>
+        <button class="contact-button" data-pilot="land" title="Land on the nearest planet (L)" hidden>Land · L</button>
+        <button class="contact-button" data-pilot="auto">Auto-dock</button>
+        <button class="contact-button" data-pilot="undock" hidden>Undock</button>
+        <button class="contact-button" data-pilot="lift" hidden>Lift off</button>
+        <button class="contact-button" data-pilot="assist" aria-pressed="true">Flight assist</button>
+        <button class="contact-button" data-pilot="spin" aria-pressed="false">Fast spin</button>
+        <button class="contact-button" data-pilot="view" title="Change view (C)">Cockpit</button>
+        <button class="contact-button" data-pilot="help" title="Show the controls (H)">Controls</button>
+        <button class="contact-button" id="pilotExit">Back to the journey</button>
+      </div>
+    </div>
+    <div class="explore-hud" id="exploreHud" hidden>
+      <p class="explore-hud__name" id="exploreName"></p>
+      <p class="explore-hud__keys"><span class="k-mouse">Drag to look around · Scroll to zoom · Right-drag to pan · W A S D to fly, Q / E down and up, Shift for speed · Click a planet to visit it</span><span class="k-touch">Drag to look around · Pinch to zoom · Two fingers to pan · Tap a planet to visit it</span></p>
+      <button class="contact-button" id="exploreExit">Back to the journey</button>
+    </div>
+    <footer class="site-footer">
+      <p class="site-footer__credits">Yonder © 2026 <span class="site-footer__sep">·</span> <span id="netName">—</span><span id="blockWrap"> · Ledger <span id="blockNum">—</span></span> <span id="coordTxt"></span></p>
+      <nav class="site-footer__links">
+        <span class="site-footer__time" id="timeCtl" hidden>Time <button data-speed="1" aria-pressed="true">×1</button> <button data-speed="20" aria-pressed="false">×20</button> <button data-speed="200" aria-pressed="false">×200</button></span>
+        <a class="site-footer__link" id="chainLink" href="#" target="_blank" rel="noopener">The contract</a>
+        <button class="site-footer__link" id="guideLink">How to play</button>
+      </nav>
+    </footer>
+
+    <!-- A hunt's pages: play.ts, organise.ts, screen.ts -->
+    <main id="hunt" class="hunt"></main>
+
+    <div class="vignette" aria-hidden="true"></div>
+    <div class="cursor" id="cursor" aria-hidden="true"></div>
+
+    <dialog id="modal" class="log log--dialog"><div id="modalBody"></div></dialog>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

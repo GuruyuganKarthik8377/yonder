@@ -1,24 +1,25 @@
-// A player's page, made for a phone: come aboard, choose a home star, then
-// work out the clue and find the hidden star.
+// A player's page, made for a phone: come aboard, fly to a home star and claim
+// it, then work out the clue and fly from star to star until one opens.
 import { FACTS, factsOf, matching } from "yonder-kit/clue";
 import type { Fact, Facts } from "yonder-kit/clue";
 import type { System } from "yonder-kit/galaxy";
 import { keyAt, opens, sign } from "yonder-kit/hunt";
+import { beaconSound, tick as click } from "./audio.ts";
 import type { Place, Receipt, Snapshot } from "./chain.ts";
 import { plain, Refusal, spot } from "./chain.ts";
-import type { World } from "./live.ts";
 import { constellation, finders } from "./crew.ts";
+import type { Helm } from "./helm.ts";
 import { follow, patch } from "./live.ts";
-import { portrait } from "./portrait.ts";
 import { guest, ruledOut, ruleOut } from "./session.ts";
-import { Sky } from "./sky.ts";
+import { $, sleep, wash } from "./show.ts";
 import { busy, clockText, h, now, nth, plural, xlm } from "./ui.ts";
 
 const CLASS_NAMES = ["Blue giant", "Blue-white", "White", "Yellow-white", "Yellow dwarf", "Orange dwarf", "Red dwarf"];
 /** Lighting up more stars than this says nothing. */
 const MANY = 400;
 
-export async function play(root: HTMLElement, { chain, galaxy }: World, id: number) {
+export async function play(root: HTMLElement, helm: Helm, id: number) {
+  const { chain, galaxy, stage } = helm;
   const first = await chain.snapshot(id);
   if (!first) throw new Refusal(3);
   let live: Snapshot = first;
@@ -27,136 +28,146 @@ export async function play(root: HTMLElement, { chain, galaxy }: World, id: numb
   const key = guest(), address = key.publicKey();
   const gone = ruledOut(chain.contract, id);
   const filter: Facts = {};
-  let taken = new Set<string>(), chosen: System | null = null, found = false, error = "", note = "", receipt: Receipt | null = null, joining = false, landed = false, open = false;
+  let error = "", note = "", receipt: Receipt | null = null, landed = false, found = false, aboard = false;
 
-  const view = h("div.sky"), clock = h("span.clock"), sheet = h("section.sheet", { ariaLive: "polite" });
-  root.append(view, h("header.bar", {}, h("strong", {}, live.hunt.title), clock), sheet);
-  const sky = new Sky(view, sector);
-  sky.home();
-  const watch = new ResizeObserver(() => sky.inset(sheet.offsetHeight));
-  watch.observe(sheet);
+  helm.chart(sector);
+  const { sea } = helm;
+  sea.home();
+  stage.onPick = (i) => void stage.flyTo(i);
+
+  const clock = h("span.clock"), sheet = h("section.sheet", { ariaLive: "polite", hidden: true });
+  root.append(h("p.hunt__bar", {}, h("strong", {}, live.hunt.title), clock), sheet);
+  const fit = () => {
+    const phone = innerWidth <= 760, tall = sheet.hidden ? 0 : sheet.offsetHeight;
+    stage.setFloor(phone ? tall : 0);
+    sea.inset(phone ? tall : 0);
+    stage.setPanel(phone || sheet.hidden ? 0 : sheet.getBoundingClientRect().right);
+  };
+  new ResizeObserver(fit).observe(sheet);
+  addEventListener("resize", fit);
 
   const me = () => live.crew.find((p) => p.address === address);
   const over = () => now() >= live.hunt.endsAt;
-  const stage = () => (over() ? "over" : !me() ? "join" : !me()!.home ? "settle" : landed ? "landed" : me()!.place ? "won" : live.hunt.finders >= live.hunt.places ? "full" : "hunt");
+  const step = () => (over() ? "over" : !me() || !aboard ? "join" : !me()!.home ? "settle" : landed ? "landed" : me()!.place ? "won" : live.hunt.finders >= live.hunt.places ? "full" : "hunt");
   const fail = (e: unknown) => ((error = plain(e)), draw());
-  const proof = () => receipt && h("p.proof", {}, `Written to Stellar in ${receipt.seconds.toFixed(1)} seconds. `, chain.link(receipt) && h("a", { href: chain.link(receipt), target: "_blank", rel: "noopener" }, "See it"));
+  const proof = () => receipt && h("p.receipt", {}, `Written to Stellar in ${receipt.seconds.toFixed(1)} seconds. `, chain.link(receipt) && h("a", { href: chain.link(receipt), target: "_blank", rel: "noopener" }, "See it"));
+  const button = (label: string, props: Record<string, unknown>) => h("button.contact-button", props, label);
+  const link = (label: string, onclick: () => void) => h("button.log__link", { onclick: () => (click(), onclick()) }, label);
 
-  // --- Stages ---
+  // --- Coming aboard: on the title, over the sunrise ---
 
-  function join() {
-    const name = h("input", { type: "text", maxLength: 20, placeholder: "Your nickname", ariaLabel: "Your nickname", autocomplete: "off", required: true, value: note });
-    const go = h("button.primary", {}, "Come aboard");
+  function title() {
+    const { hunt } = live, title = $("opening"), name = h("input.f", { type: "text", maxLength: 20, placeholder: "Your nickname", ariaLabel: "Your nickname", autocomplete: "off", required: true });
+    const go = h("button.contact-button.opening__start-button", {}, "Come aboard"), wrong = h("p.err", { role: "alert" });
     const enter = (e: Event) => {
       e.preventDefault();
-      if (joining) return;
-      note = name.value.trim();
-      error = "";
-      joining = true;
-      void busy(go, "Making your Stellar account", async (say) => {
+      if (go.disabled) return;
+      wrong.textContent = "";
+      void busy(go, "Making your account", async (say) => {
         await chain.fund(address);
+        localStorage.setItem("yonder funded", "1");
         say("Joining the hunt");
-        receipt = await chain.join(key, id, note).catch((e) => {
+        receipt = await chain.join(key, id, name.value.trim()).catch((e) => {
           if (e instanceof Refusal && e.code === 9) return null; // joined in another tab
           throw e;
         });
         await feed.look();
-        note = "";
-      }, fail).finally(() => ((joining = false), draw()));
+        await rise();
+      }, (e) => (wrong.textContent = plain(e)));
     };
-    return [
-      h("h2", {}, "A star is hidden here."),
-      h("p", {}, live.hunt.prize ? `Find it and win ${xlm(live.hunt.prize)} of test money. ${plural(live.hunt.places, "prize")} to win.` : `The first ${plural(live.hunt.places, "finder")} win.`),
-      h("form.row", { onsubmit: enter }, name, go),
-      h("p.small", {}, "You need no wallet: this makes you a Stellar account on the test network. Your nickname will be public, so don't use your full name."),
-    ];
+    title.querySelector(".opening__line")!.textContent = "A star hunt";
+    title.querySelector(".opening__subtitle")!.replaceChildren(h("b", {}, hunt.title), hunt.prize ? `Find the hidden star and win ${xlm(hunt.prize)} of test money.` : `The first ${plural(hunt.places, "finder")} win.`);
+    title.querySelector(".opening__start")!.replaceWith(h("form.opening__start.aboard", { onsubmit: enter }, name, go, wrong,
+      h("small", {}, "No wallet needed: this makes you a Stellar account on the test network. Your nickname will be public, so don't use your full name.")));
+    title.classList.add("opening--ready");
   }
 
+  /** From the title into the stars. */
+  async function rise() {
+    aboard = true;
+    helm.leaveTitle();
+    await stage.dive(2);
+    await helm.map();
+    sheet.hidden = false;
+    draw();
+  }
+
+  // --- The sheet ---
+
   function settle() {
-    sky.light(null);
-    const s = chosen;
-    const claim = h("button.primary", {
-      onclick: () => busy(claim, "Writing your name on it", async () => {
+    sea.light(null);
+    const s = helm.at;
+    if (!s) {
+      const surprise = button("Pick one for me", { onclick: () => void busy(surprise, "Looking", another, fail) });
+      return [proof(), h("h2", {}, "First, choose a home star."), h("p", {}, "Tap any star to fly there. The one you claim is yours for good, and your ship docks there on the big screen."), h("div.row", {}, surprise)];
+    }
+    const claim = button("Make it mine", {
+      onclick: () => void busy(claim, "Writing your name on it", async () => {
         error = "";
-        receipt = await chain.claim(key, s!);
+        receipt = await chain.claim(key, s);
         await feed.look();
         landed = true;
-      }, async (e) => {
-        if (e instanceof Refusal && e.code === 2) taken.add(spot(s!)), (chosen = null);
-        fail(e);
-      }).finally(draw),
-    }, "Make it mine");
-    const surprise = h("button", {
-      onclick: () => busy(surprise, "Looking", async () => {
-        error = "";
-        // A nice one: with worlds, and rarer than most.
-        const nice = stars.filter((s) => s.planets.length > 2 && s.star.cls < 6 && !taken.has(spot(s)));
-        const few = Array.from({ length: 12 }, () => nice[Math.floor(Math.random() * nice.length)]);
-        const used = await chain.claimed(few);
-        choose(few.find((s) => !used.has(spot(s))) ?? few[0]);
-      }, fail),
-    }, s ? "Another" : "Pick one for me");
-    return s
-      ? [proof(), card(s), h("div.row", {}, claim, surprise)]
-      : [proof(), h("h2", {}, "First, choose a home star."), h("p", {}, "Tap any star. It will be yours for good, with a certificate, and your ship docks there on the big screen."), h("div.row", {}, surprise)];
+        celebrate();
+      }, fail).finally(draw),
+    });
+    const next = link("Another", () => void another().catch(fail));
+    return [proof(), facts(s), h("div.row", {}, claim, next, link("Back to the stars", () => void back()))];
+  }
+  /** A nice one that is still free: with worlds, and rarer than most. */
+  async function another() {
+    error = "";
+    const nice = stars.filter((s) => s.planets.length > 2 && s.star.cls < 6);
+    const few = Array.from({ length: 12 }, () => nice[Math.floor(Math.random() * nice.length)]);
+    const used = await chain.claimed(few);
+    await visit(few.find((s) => !used.has(spot(s))) ?? few[0]);
   }
 
   /** Their first star: a moment of its own. */
-  function moment() {
-    const home = at.get(spot(me()!.home!))!;
-    sky.fly(home, 42);
-    return [
-      h("p.moment", {}, "Your first star"),
-      h("h2", {}, `${home.name} is yours, for good.`),
-      proof(), mine(),
-      h("button.primary", { onclick: () => ((landed = false), (chosen = null), (receipt = null), sky.home(), draw()) }, "Now find the hidden star"),
-    ];
-  }
+  const moment = () => [
+    h("p.moment", {}, "Your first star"),
+    h("h2", {}, `${at.get(spot(me()!.home!))!.name} is yours, for good.`),
+    proof(), mine(),
+    h("div.row", {}, button("Now find the hidden star", { onclick: () => ((landed = false), (receipt = null), void back()) })),
+  ];
 
+  const fitting = () => matching(stars, filter);
+  const chosen = () => FACTS.some((f) => filter[f] !== undefined);
   function hunt() {
-    const matches = matching(stars, filter), left = matches.filter((s) => !gone.has(spot(s)));
-    const set = FACTS.some((f) => filter[f] !== undefined), few = set && left.length <= MANY;
-    sky.light(set ? (few ? left : matches) : null);
-    if (chosen && !left.includes(chosen) && !found) chosen = null;
-    const s = chosen;
-    const step = (by: number) => choose(left[(left.indexOf(s!) + by + left.length) % left.length]);
-    const check = h("button.primary", {
-      onclick: () => busy(check, "Searching the system", async (say) => {
-        error = note = "";
-        const h0 = live.hunt, star = s!;
-        if (!(await opens({ organiser: h0.organiser, title: h0.title, endsAt: h0.endsAt }, h0.lock, star.x, star.y))) {
-          gone.add(spot(star));
-          ruleOut(chain.contract, id, gone);
-          note = `Not ${star.name}. Ruled out.`;
-          const rest = matching(stars, filter).filter((s) => !gone.has(spot(s)));
-          if (rest.length && rest.length <= MANY) choose(nearest(rest, star));
-          else chosen = null;
-          return;
-        }
-        found = true;
-        say("You found it! Telling Stellar");
-        const secret = await keyAt({ organiser: h0.organiser, title: h0.title, endsAt: h0.endsAt }, star.x, star.y);
-        receipt = await chain.solve(key, id, sign(secret, chain.contract, id, address));
-        await feed.look();
-      }, fail).finally(draw),
-    }, found ? "Try again" : "Is it here?");
+    const matches = fitting(), left = matches.filter((s) => !gone.has(spot(s))), set = chosen(), few = set && left.length <= MANY;
+    sea.light(set ? (few ? left : matches) : null);
+    const s = helm.at;
+    if (!s)
+      return [
+        proof(), h("p.clue", {}, live.hunt.clue), ...live.hints.map((t) => h("p.hint", {}, t.text)), chips(), note && h("p.note", {}, note),
+        h("p.count", {}, set ? (left.length ? h("strong", {}, plural(left.length, "star fits", "stars fit")) : h("strong", {}, "No star fits.")) : "Match the clue, and the stars that fit will light up.",
+          !!set && !!left.length && (few ? button("Fly there", { onclick: () => void visit(left[0]) }) : " Add another fact.")),
+      ];
+    const searched = gone.has(spot(s)), others = left.filter((o) => o !== s);
+    const next = others.length > 0 && few && (searched ? button(`Next star · ${others.length} left`, { onclick: () => void visit(nearest(others, s)) }) : link(`Next of ${others.length + 1}`, () => void visit(others[(left.indexOf(s) + 1) % others.length])));
+    const search = !searched && button(found ? "Try again" : "Search this system", { onclick: () => void busy(search as HTMLButtonElement, "Searching", (say) => look(s, say), fail).finally(draw) });
     return [
-      proof(),
-      h("p.clue", {}, live.hunt.clue),
-      ...live.hints.map((t) => h("p.hint", {}, t.text)),
-      s && !open ? h("button.quiet", { onclick: () => ((open = true), draw()) }, `Looking for: ${told()}`) : chips(),
-      note && h("p.note", {}, note),
-      s
-        ? h("div", {}, card(s), h("div.row", {}, check, left.length > 1 && h("button", { onclick: () => step(1) }, `Next of ${left.length}`)))
-        : h("p.count", {}, set ? (left.length ? h("strong", {}, plural(left.length, "star fits", "stars fit")) : h("strong", {}, "No star fits.")) : "Match the clue. Stars that fit will light up.",
-            !!set && !!left.length && (few ? h("button", { onclick: () => choose(left[0]) }, "Visit them") : " Add another fact.")),
+      h("p.clue", {}, live.hunt.clue), ...live.hints.slice(-1).map((t) => h("p.hint", {}, t.text)),
+      facts(s), note && h("p.note", {}, note),
+      h("div.row", {}, search, next, link("Back to the stars", () => void back())),
     ];
   }
-
-  const told = () => {
-    const names = { cls: () => CLASS_NAMES[filter.cls!].toLowerCase(), worlds: () => plural(filter.worlds!, "world"), living: () => `life on ${filter.living}`, ringed: () => `rings on ${filter.ringed}`, comet: () => (filter.comet ? "comet" : "no comet"), belt: () => (filter.belt ? "asteroid belt" : "no belt"), initial: () => `${filter.initial}…` };
-    return FACTS.filter((f) => filter[f] !== undefined).map((f) => names[f]()).join(", ");
-  };
+  async function look(s: System, say: (doing: string) => void) {
+    error = note = "";
+    const { organiser, title, endsAt, lock } = live.hunt, terms = { organiser, title, endsAt };
+    const [open] = await Promise.all([opens(terms, lock, s.x, s.y), sleep(500)]);
+    if (!open) {
+      gone.add(spot(s));
+      ruleOut(chain.contract, id, gone);
+      note = `Nothing here. ${s.name} is ruled out.`;
+      return;
+    }
+    found = true;
+    say("You found it! Telling Stellar");
+    const secret = await keyAt(terms, s.x, s.y);
+    receipt = await chain.solve(key, id, sign(secret, chain.contract, id, address));
+    await feed.look();
+    celebrate();
+  }
 
   function chips() {
     const box = h("div.chips");
@@ -168,13 +179,13 @@ export async function play(root: HTMLElement, { chain, galaxy }: World, id: numb
           const i = Number(el.value);
           if (i < 0) delete filter[fact];
           else (filter as any)[fact] = values[i];
-          chosen = null;
           receipt = null;
           note = "";
+          click();
           draw();
-          const left = matching(stars, filter);
-          if (left.length && left.length <= MANY) sky.frame(left);
-          else sky.home();
+          const left = fitting();
+          if (left.length && left.length <= MANY) sea.frame(left);
+          else sea.home();
         },
       }, h("option", { value: "-1" }, label(undefined)), ...values.map((x, i) => h("option", { value: String(i), selected: x === v }, label(x))));
       box.append(el);
@@ -190,37 +201,37 @@ export async function play(root: HTMLElement, { chain, galaxy }: World, id: numb
     return box;
   }
 
-  function card(s: System) {
+  function facts(s: System) {
     const f = factsOf(s);
-    return h("article.card", {}, portrait(s),
-      h("h3", {}, s.name, h("span", { className: `rarity ${s.star.rarity.toLowerCase()}` }, s.star.rarity)),
+    return h("div.star", {}, h("h3", {}, h("i", { style: `background:${s.star.color}` }), s.name, h("span", { className: `rarity ${s.star.rarity.toLowerCase()}` }, s.star.rarity)),
       h("p", {}, [`${s.star.spectral} ${s.star.kind}`, plural(f.worlds, "world"), f.living && `life on ${f.living}`, f.ringed && `rings on ${f.ringed}`, f.comet && "comet", f.belt && "asteroid belt"].filter(Boolean).join(" · ")));
   }
 
   function won() {
-    sky.light(null);
+    sea.light(null);
     const p = me()!;
     return [
-      h("h2", {}, p.place === 1 ? "You found it first!" : `You found it! ${nth(p.place)} place.`),
-      h("p", {}, live.hunt.prize ? `${xlm(live.hunt.prize)} is already in your account.` : "Your place is on Stellar for good.", " Keep the star secret: others are still looking."),
-      proof(), mine(),
+      h("p.moment", {}, p.place === 1 ? "First to find it" : `${nth(p.place)} place`),
+      h("h2", {}, "You found the hidden star."),
+      h("p", {}, live.hunt.prize ? `${xlm(live.hunt.prize)} is already in your account.` : "Your place is on Stellar for good.", " Keep it secret: others are still looking."),
+      proof(), mine(), helm.at && h("div.row", {}, link("Back to the stars", () => void back())),
     ];
   }
   const full = () => [h("h2", {}, "Every prize has been won."), h("p", {}, "Watch the big screen for the constellation you all made."), mine()];
 
   function ended() {
     const homes = live.crew.flatMap((p) => p.home ?? []);
-    sky.light(homes);
-    sky.join(constellation(homes));
-    sky.frame(homes);
-    const r = live.revealed && at.get(spot(live.revealed));
-    const winners = finders(live.crew);
+    sea.light(homes);
+    sea.join(constellation(homes));
+    sea.frame(homes);
+    const r = live.revealed && at.get(spot(live.revealed)), winners = finders(live.crew), home = me()?.home;
     return [
       h("h2", {}, "The hunt is over."),
       h("p", {}, winners.length ? `Found by ${winners.map((p) => p.nickname).join(", ")}.` : "Nobody found it this time."),
       r ? h("p", {}, "It was hidden at ", h("strong", {}, r.name), ". ", verdict) : h("p.small", {}, "The organiser has not revealed the star yet."),
-      me() && mine(),
-      h("p", {}, "These lines join the stars you all claimed: your own constellation."),
+      h("p", {}, "The lines join the stars you all claimed: your own constellation."),
+      home && mine(),
+      h("div.row", {}, h("a.contact-button", { href: home ? `#${spot(home)}` : "#" }, home ? "Explore from your star" : "Explore Yonder")),
     ];
   }
   const verdict = h("span");
@@ -230,7 +241,7 @@ export async function play(root: HTMLElement, { chain, galaxy }: World, id: numb
     verified = spot(r);
     const { organiser, title, endsAt, lock } = live.hunt;
     const fair = await opens({ organiser, title, endsAt }, lock, r.x, r.y);
-    verdict.className = fair ? "good" : "bad";
+    verdict.className = fair ? "good" : "err";
     verdict.textContent = fair ? "Checked by your browser: this star opens the lock." : "Warning: this star does not open the lock.";
   }
 
@@ -241,60 +252,92 @@ export async function play(root: HTMLElement, { chain, galaxy }: World, id: numb
     if (!home) return null;
     if (pictured !== spot(home)) {
       pictured = spot(home);
-      picture.replaceChildren(h("p", {}, "Your star is ", h("strong", {}, at.get(spot(home))?.name ?? spot(home)), "."));
-      void chain.certificate(home).then((src) => src && picture.append(h("img", { src, alt: "Your certificate of discovery" })), () => (pictured = ""));
+      picture.replaceChildren(h("p.small", {}, "Your certificate, drawn by the contract. It can never be sold or moved."));
+      void chain.certificate(home).then((src) => src && picture.prepend(h("img", { src, alt: `Certificate of discovery for ${at.get(spot(home))?.name}` })), () => (pictured = ""));
     }
     return picture;
   }
 
-  // --- Drawing ---
+  // --- Moving about ---
 
-  function choose(s: System) {
-    chosen = s;
+  async function visit(s: System) {
+    note = error = "";
     receipt = null;
-    open = false;
-    sky.fly(s, 60);
+    const going = helm.hop(s);
+    await sleep(700); // the sheet changes under the flash
+    draw();
+    await going;
     draw();
   }
-  const ring = h("i.ring");
+  async function back() {
+    note = "";
+    await helm.map();
+    const left = fitting().filter((s) => !gone.has(spot(s)));
+    if (step() === "hunt" && chosen() && left.length <= MANY) sea.frame(left);
+    else sea.home();
+    draw();
+  }
+  function celebrate() {
+    beaconSound();
+    stage.flash = 1.5;
+    setTimeout(() => (stage.flash = 0), 2200);
+  }
+
+  // --- Drawing ---
+
   let shown = "";
   function draw() {
-    const now = stage();
-    if (shown === "join" && now === "join" && joining) return; // don't disturb typing or progress
+    const now = step();
+    if (now === "join") return; // the title is showing
+    if (now === "over" && helm.at) return void helm.map().then(draw);
     shown = now;
-    const parts = { join, settle, landed: moment, hunt, won, full, over: ended }[now]();
-    sheet.replaceChildren(...[...parts, error && h("p.error", { role: "alert" }, error)].filter((p): p is HTMLElement => !!p));
+    const parts = { settle, landed: moment, hunt, won, full, over: ended }[now]();
+    sheet.replaceChildren(...[...parts, error && h("p.err", { role: "alert" }, error)].filter((p) => p instanceof HTMLElement));
     sheet.dataset.stage = now;
     const home = me()?.home;
-    sky.tag([
-      ...(chosen && (now === "settle" || now === "hunt") ? [{ star: chosen, el: ring }] : []),
-      ...(now === "over" ? live.crew.filter((p) => p.home).map((p) => ({ star: p.home!, el: name(p.nickname, p.address === address) })) : home ? [{ star: home, el: name("Home", true) }] : []),
-    ]);
+    sea.tag(now === "over" ? live.crew.filter((p) => p.home).map((p) => ({ star: p.home!, el: name(p.nickname, p.address === address) })) : home ? [{ star: home, el: name("Home", true) }] : []);
   }
-  sky.onpick = (s) => {
-    const now = stage();
+  sea.onpick = (s) => {
+    const now = step();
+    click();
     if (now === "settle") {
       error = "";
-      void chain.claimed([s]).then((c) => (c.size ? ((error = `${s.name} is already claimed. Pick another.`), draw()) : choose(s)), fail);
-    } else if (now === "hunt" && !found) {
-      if (FACTS.some((f) => filter[f] !== undefined) && matching([s], filter).length) (note = ""), choose(s);
-    }
+      void chain.claimed([s]).then((c) => (c.size ? ((error = `${s.name} is already claimed. Pick another.`), draw()) : visit(s)), fail);
+    } else if (now === "hunt" && !found && chosen() && matching([s], filter).length) void visit(s);
   };
 
-  const state = () => JSON.stringify([stage(), live.hints.length, me()?.home, me()?.place, live.revealed, stage() === "over" && live.crew.length]);
+  const state = () => JSON.stringify([step(), live.hints.length, me()?.home, me()?.place, live.revealed, step() === "over" && live.crew.length]);
   let before = state();
+  const changed = () => {
+    if (state() === before || sheet.querySelector(".busy")) return;
+    before = state();
+    if (shown || step() === "over") sheet.hidden || draw();
+  };
   const feed = follow(chain, id, 4000, (s) => {
     live = s;
     if (s.revealed) void verify(s.revealed);
-    if (state() !== before && !sheet.querySelector(".busy")) (before = state()), draw();
+    changed();
   });
-  const tick = setInterval(() => {
+  setInterval(() => {
     clock.textContent = over() ? "Finished" : clockText(live.hunt.endsAt - now());
-    if (state() !== before && !sheet.querySelector(".busy")) (before = state()), draw();
+    if (over() && sheet.hidden) void straightIn();
+    changed();
   }, 500);
   if (live.revealed) void verify(live.revealed);
-  draw();
-  return () => (feed.stop(), clearInterval(tick), watch.disconnect(), sky.destroy());
+
+  /** Someone who is already aboard, or came after the end, skips the title. */
+  let going = false;
+  async function straightIn() {
+    if (going) return;
+    going = aboard = true;
+    helm.leaveTitle();
+    stage.showSea();
+    void wash("", 0, 900);
+    sheet.hidden = false;
+    draw();
+  }
+  if (me() || over()) await straightIn();
+  else title();
 }
 
 const name = (text: string, me: boolean) => h("span.name", { className: me ? "name me" : "name" }, h("b", {}, text));

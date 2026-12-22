@@ -1,11 +1,12 @@
-// The patch of galaxy a hunt plays in: a tilted sea of real stars that can be
-// dragged, zoomed and tapped, or left to drift on the big screen.
+// The patch of galaxy a hunt plays in: a sea of real stars that can be dragged,
+// zoomed and tapped, or left to drift on the big screen. The stage draws it
+// (scene.ts), in front of the painted galaxy.
 import * as THREE from "three";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
-import type { StarPoint, System } from "yonder-kit/galaxy";
 import { REACH } from "yonder-kit/clue";
+import type { StarPoint, System } from "yonder-kit/galaxy";
 import type { Place } from "./chain.ts";
 import { spot } from "./chain.ts";
 import type { Patch } from "./live.ts";
@@ -13,34 +14,34 @@ import type { Patch } from "./live.ts";
 const VERTEX = `
 attribute vec3 tint; attribute float size; attribute float lit; attribute float seed;
 uniform float time; uniform float scale;
-varying vec3 vTint; varying float vLit;
+varying vec3 vTint;
 void main() {
   vec4 at = modelViewMatrix * vec4(position, 1.0);
   float twinkle = 0.85 + 0.15 * sin(time * (0.6 + seed) + seed * 40.0);
   float pulse = lit > 1.5 ? 1.25 + 0.3 * sin(time * 3.0 + seed * 6.0) : 1.0;
   vTint = tint * (lit < 0.5 ? 0.13 : lit < 1.5 ? 0.75 * twinkle : 1.25);
-  vLit = lit;
   gl_PointSize = clamp(scale * size * pulse * (lit > 1.5 ? 2.3 : 1.0) / -at.z, lit > 1.5 ? 9.0 : 1.4, 90.0);
   gl_Position = projectionMatrix * at;
 }`;
 const FRAGMENT = `
-varying vec3 vTint; varying float vLit;
+varying vec3 vTint;
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
   float core = smoothstep(0.42, 0.12, d), glow = pow(1.0 - d, 2.4) * 0.65;
-  gl_FragColor = vec4(vTint * (glow + core) + vTint * core * 0.6, 1.0);
+  gl_FragColor = vec4(pow(vTint * (glow + core * 1.6), vec3(2.0)), 1.0); // the stage works in linear light
 }`;
 
 const SIZES = [15, 11.5, 9, 7.5, 6.5, 5.4, 4.4]; // hot stars are big and few
+const NEAR = 35, FAR = 420;
 
 export interface Tag {
   star: Place;
   el: HTMLElement;
 }
 
-export class Sky {
-  readonly canvas: HTMLCanvasElement;
+export class Sea {
+  readonly group = new THREE.Group();
   readonly stars: System[];
   /** Called with the star nearest to a tap, among those that can be picked. */
   onpick: (s: System) => void = () => {};
@@ -48,47 +49,37 @@ export class Sky {
   drifting = false;
 
   #centre: Place;
+  #camera: THREE.PerspectiveCamera;
+  #canvas: HTMLCanvasElement;
   #labels: HTMLElement;
-  #gl: THREE.WebGLRenderer;
-  #scene = new THREE.Scene();
-  #camera = new THREE.PerspectiveCamera(46, 1, 1, 2000);
+  #pix: { value: number };
   #lit: THREE.BufferAttribute;
   #uniforms = { time: { value: 0 }, scale: { value: 600 } };
   #index = new Map<string, number>();
-  #look = { x: 0, y: 0, far: 250, turn: 0 };
+  #look = { x: 0, y: 0, far: 380, turn: 0 };
   #goal = { x: 0, y: 0, far: 250, turn: 0 };
   #tags: Tag[] = [];
   #lines: LineSegments2 | null = null;
   #pairs = 0;
   #drawn = 0;
   #calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  #stop = new AbortController();
-  #last = 0;
-  /** Room kept free for a panel, in pixels. */
-  #bottom = 0;
+  /** Pixels covered by a sheet at the bottom. */
+  #floor = 0;
 
-  constructor(parent: HTMLElement, { stars, centre, around }: Patch) {
-    this.stars = stars;
+  constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement, pix: { value: number }, labels: HTMLElement, { stars, centre, around }: Patch) {
+    this.#camera = camera;
+    this.#canvas = canvas;
+    this.#pix = pix;
+    this.#labels = labels;
     this.#centre = centre;
-    this.#gl = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
-    this.#gl.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.#gl.setClearColor(0x05060d);
-    this.canvas = this.#gl.domElement;
-    this.#labels = document.createElement("div");
-    this.#labels.className = "labels";
-    parent.append(this.canvas, this.#labels);
-
+    this.stars = stars;
     const colors = new Map(stars.map((s) => [s.star.cls, new THREE.Color().setStyle(s.star.color, THREE.LinearSRGBColorSpace)]));
     const faint = 1 / (REACH * 1.2);
     this.#lit = this.#points(stars.map((s) => ({ x: s.x, y: s.y, cls: s.star.cls })), colors, () => 1);
     // Neighbours fade with distance, so the patch has no edge.
     this.#points(around, colors, (x, y) => 0.55 * Math.max(0, Math.min(1, (REACH * 2.2 - Math.hypot(x, y)) * faint)));
     stars.forEach((s, i) => this.#index.set(spot(s), i));
-
-    new ResizeObserver(() => this.#resize()).observe(parent);
-    this.#resize();
     this.#touch();
-    this.#gl.setAnimationLoop((t) => this.#frame(t / 1000));
   }
 
   #points(stars: StarPoint[], colors: Map<number, THREE.Color>, bright: (x: number, y: number) => number) {
@@ -111,16 +102,13 @@ export class Sky {
       vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.#uniforms, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true,
     }));
     points.frustumCulled = false;
-    this.#scene.add(points);
+    this.group.add(points);
     return lit;
   }
 
-  destroy() {
-    this.#gl.setAnimationLoop(null);
-    this.#stop.abort();
-    this.#gl.dispose();
-    this.canvas.remove();
-    this.#labels.remove();
+  show(on: boolean) {
+    this.group.visible = on;
+    this.#labels.hidden = !on;
   }
 
   /** Lights up some stars and dims the rest; null shows them all alike. */
@@ -145,15 +133,15 @@ export class Sky {
 
   /** Joins stars with glowing lines, which draw themselves in. */
   join(pairs: [Place, Place][]) {
-    if (this.#lines) this.#scene.remove(this.#lines);
+    if (this.#lines) this.group.remove(this.#lines);
     this.#lines = null;
     if (!pairs.length) return;
     const g = new LineSegmentsGeometry().setPositions(pairs.flatMap(([a, b]) => [...this.#at(a).toArray(), ...this.#at(b).toArray()]));
-    this.#lines = new LineSegments2(g, new LineMaterial({ color: 0xffd479, linewidth: 2.2, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthTest: false }));
+    this.#lines = new LineSegments2(g, new LineMaterial({ color: 0xffcf8a, linewidth: 2.2, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthTest: false }));
     this.#pairs = pairs.length;
     this.#lines.frustumCulled = false;
     this.#drawn = this.#calm ? pairs.length : 0;
-    this.#scene.add(this.#lines);
+    this.group.add(this.#lines);
   }
 
   fly(to: Place, far = 70) {
@@ -168,7 +156,7 @@ export class Sky {
     const xs = stars.map((s) => s.x - this.#centre.x), ys = stars.map((s) => s.y - this.#centre.y);
     const [l, r, b, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const tall = Math.tan((this.#camera.fov * Math.PI) / 360) * 2;
-    const far = Math.max((r - l) / (tall * this.#camera.aspect), (t - b) / (tall * (1 - this.#bottom / (this.canvas.clientHeight || 1))), 45) * margin;
+    const far = Math.max((r - l) / (tall * this.#camera.aspect), (t - b) / (tall * (1 - this.#floor / innerHeight)), 45) * margin;
     Object.assign(this.#goal, { x: (l + r) / 2, y: (b + t) / 2, far: Math.min(far, 1000) });
   }
 
@@ -176,47 +164,44 @@ export class Sky {
     Object.assign(this.#goal, { x: 0, y: 0, far: this.#camera.aspect < 0.8 ? 330 : 270 });
   }
 
-  /** Keeps the middle of the view clear of a panel this many pixels tall. */
+  /** Tells it how much of the bottom is covered. The stage moves the picture up. */
   inset(bottom: number) {
-    this.#bottom = bottom;
-    this.#resize();
+    this.#floor = bottom;
+  }
+
+  /** Closes in on a star until it fills the view. The caller cuts away. */
+  async plunge(to: Place, sec: number) {
+    if (this.#calm) return;
+    const p = this.#at(to);
+    Object.assign(this.#goal, { x: p.x, y: p.y, far: 3 });
+    await new Promise((r) => setTimeout(r, sec * 1000));
   }
 
   #at(s: Place) {
     return new THREE.Vector3(s.x - this.#centre.x, s.y - this.#centre.y, (depth(s.x, s.y) - 0.5) * 36);
   }
 
-  #resize() {
-    const box = this.canvas.parentElement;
-    if (!box) return;
-    const { clientWidth: w, clientHeight: tall } = box;
-    if (!w || !tall) return;
-    this.#gl.setSize(w, tall, false);
-    this.#camera.aspect = w / tall;
-    if (this.#bottom) this.#camera.setViewOffset(w, tall, 0, this.#bottom / 2, w, tall);
-    else this.#camera.clearViewOffset();
-    this.#camera.updateProjectionMatrix();
-    this.#uniforms.scale.value = tall * this.#gl.getPixelRatio() * 0.42;
-  }
+  /** The camera leans back as it pulls out, until the heart of the galaxy rises over the stars. */
+  #tilt = () => 0.6 + 0.42 * Math.max(0, Math.min(1, (this.#look.far - 70) / 200));
 
-  #frame(t: number) {
-    const dt = Math.min(0.1, t - this.#last);
-    this.#last = t;
-    const look = this.#look, goal = this.#goal, k = this.#calm ? 1 : 1 - Math.exp(-dt * 3.2);
+  /** Moves the camera and the tags. The stage calls it every frame while the sea shows. */
+  update(t: number, since: number) {
+    const dt = Math.min(0.1, since), look = this.#look, goal = this.#goal, k = this.#calm ? 1 : 1 - Math.exp(-dt * 3.2);
     if (this.drifting && !this.#calm) goal.turn += dt * 0.018;
     for (const f of ["x", "y", "far", "turn"] as const) look[f] += (goal[f] - look[f]) * k;
-    const tilt = 0.62;
-    this.#camera.up.set(Math.sin(look.turn), Math.cos(look.turn), 0);
-    this.#camera.position.set(look.x - Math.sin(look.turn) * Math.sin(tilt) * look.far, look.y - Math.cos(look.turn) * Math.sin(tilt) * look.far, Math.cos(tilt) * look.far);
-    this.#camera.lookAt(look.x, look.y, 0);
+    const tilt = this.#tilt(), camera = this.#camera;
+    camera.up.set(Math.sin(look.turn) * Math.cos(tilt), Math.cos(look.turn) * Math.cos(tilt), Math.sin(tilt));
+    camera.position.set(look.x - Math.sin(look.turn) * Math.sin(tilt) * look.far, look.y - Math.cos(look.turn) * Math.sin(tilt) * look.far, Math.cos(tilt) * look.far);
+    camera.lookAt(look.x, look.y, 0);
+    camera.up.set(0, 1, 0);
     this.#uniforms.time.value = this.#calm ? 0 : t;
+    this.#uniforms.scale.value = innerHeight * this.#pix.value * 0.42;
     if (this.#lines) {
       this.#drawn = Math.min(this.#pairs, this.#drawn + dt * Math.max(3, this.#pairs / 4));
       this.#lines.geometry.instanceCount = Math.floor(this.#drawn);
     }
-    this.#gl.render(this.#scene, this.#camera);
-    const box = this.canvas.getBoundingClientRect();
-    const spots = this.#tags.map((t) => this.#project(t.star, box));
+    camera.updateMatrixWorld();
+    const spots = this.#tags.map((t) => this.where(t.star));
     for (const [i, { el }] of this.#tags.entries()) {
       const p = spots[i];
       // A name goes to the left when another star is close on the right.
@@ -226,36 +211,31 @@ export class Sky {
     }
   }
 
-  #project(s: Place, box: DOMRect) {
-    const v = this.#at(s).project(this.#camera);
-    return { x: ((v.x + 1) / 2) * box.width, y: ((1 - v.y) / 2) * box.height, seen: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
-  }
-
-  /** Where a star is on the page, for tests and effects. */
+  /** Where a star is on the page. */
   where(s: Place) {
-    return this.#project(s, this.canvas.getBoundingClientRect());
+    const v = this.#at(s).project(this.#camera);
+    return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight, seen: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
   }
 
   #touch() {
-    const c = this.canvas, on = { signal: this.#stop.signal };
-    const down = new Map<number, { x: number; y: number }>();
+    const c = this.#canvas, down = new Map<number, { x: number; y: number }>();
     let moved = 0, spread = 0;
-    c.style.touchAction = "none";
     const pan = (dx: number, dy: number) => {
-      const per = (2 * Math.tan((this.#camera.fov * Math.PI) / 360) * this.#look.far) / c.clientHeight;
-      const [sin, cos] = [Math.sin(this.#look.turn), Math.cos(this.#look.turn)], up = (dy * per) / Math.cos(0.62), side = -dx * per;
+      const per = (2 * Math.tan((this.#camera.fov * Math.PI) / 360) * this.#look.far) / innerHeight;
+      const [sin, cos] = [Math.sin(this.#look.turn), Math.cos(this.#look.turn)], up = (dy * per) / Math.cos(this.#tilt()), side = -dx * per;
       for (const l of [this.#look, this.#goal]) {
         l.x = clamp(l.x + side * cos + up * sin, REACH);
         l.y = clamp(l.y - side * sin + up * cos, REACH);
       }
     };
-    const zoom = (by: number) => (this.#goal.far = Math.min(420, Math.max(35, this.#goal.far * by)));
+    const zoom = (by: number) => (this.#goal.far = Math.min(FAR, Math.max(NEAR, this.#goal.far * by)));
     c.addEventListener("pointerdown", (e) => {
+      if (!this.group.visible) return;
       down.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (down.size === 1) moved = 0;
       spread = 0;
       c.setPointerCapture(e.pointerId);
-    }, on);
+    });
     c.addEventListener("pointermove", (e) => {
       const from = down.get(e.pointerId);
       if (!from) return;
@@ -269,21 +249,21 @@ export class Sky {
         spread = now;
         moved = 99;
       }
-    }, on);
+    });
     const up = (e: PointerEvent) => {
-      if (down.delete(e.pointerId) && !down.size && moved <= 8 && e.type === "pointerup") this.#pick(e);
+      if (down.delete(e.pointerId) && !down.size && moved <= 8 && e.type === "pointerup" && this.group.visible) this.#pick(e);
     };
-    c.addEventListener("pointerup", up, on);
-    c.addEventListener("pointercancel", up, on);
-    c.addEventListener("wheel", (e) => (e.preventDefault(), zoom(Math.exp(e.deltaY * 0.0012))), { ...on, passive: false });
+    c.addEventListener("pointerup", up);
+    c.addEventListener("pointercancel", up);
+    c.addEventListener("wheel", (e) => this.group.visible && (e.preventDefault(), zoom(Math.exp(e.deltaY * 0.0012))), { passive: false });
   }
 
   #pick(e: PointerEvent) {
-    const box = this.canvas.getBoundingClientRect(), lit = this.#lit.array;
+    const lit = this.#lit.array;
     let best: System | null = null, near = e.pointerType === "mouse" ? 22 : 34;
     this.stars.forEach((s, i) => {
       if (!lit[i]) return;
-      const p = this.#project(s, box), d = Math.hypot(p.x - (e.clientX - box.left), p.y - (e.clientY - box.top));
+      const p = this.where(s), d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
       if (p.seen && d < near) (best = s), (near = d);
     });
     if (best) this.onpick(best);

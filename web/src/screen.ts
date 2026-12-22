@@ -2,31 +2,36 @@
 import QRCode from "qrcode";
 import type { Hunter, Snapshot } from "./chain.ts";
 import { Refusal, spot } from "./chain.ts";
-import type { World } from "./live.ts";
+import type { Helm } from "./helm.ts";
 import { constellation, finders, results } from "./crew.ts";
 import { follow, pageUrl, patch } from "./live.ts";
 import { savePoster } from "./poster.ts";
-import { Sky } from "./sky.ts";
+import { beaconSound, tick as click } from "./audio.ts";
+import { card, wash } from "./show.ts";
 import { clockText, h, now, nth, plural, xlm } from "./ui.ts";
 
-export async function screen(root: HTMLElement, { chain, galaxy }: World, id: number) {
+export async function screen(root: HTMLElement, helm: Helm, id: number) {
+  const { chain, galaxy, stage } = helm;
   const first = await chain.snapshot(id);
   if (!first) throw new Refusal(3);
   let live: Snapshot = first;
   const sector = await patch(galaxy, live.hunt.organiser, live.hunt.title), { stars } = sector;
   const names = new Map(stars.map((s) => [spot(s), s.name]));
   const over = () => now() >= live.hunt.endsAt;
-  root.classList.add("big");
 
-  const view = h("div.sky"), clock = h("div.clock"), help = h("div"), news = h("ol.news", { ariaLive: "polite" }), tally = h("p.tally"), end = h("section.finale", { hidden: true });
+  const clock = h("div.clock"), help = h("div"), news = h("ol.news", { ariaLive: "polite" }), tally = h("p.tally"), end = h("section.finale", { hidden: true });
   const link = pageUrl(`play/${id}`);
-  root.append(view,
+  root.append(
     h("section.brief", {}, h("h1", {}, live.hunt.title), h("p.clue", {}, live.hunt.clue), help),
     h("aside.scan", {}, clock, h("img.qr", { src: await QRCode.toDataURL(link, { margin: 1, width: 520 }), alt: "QR code to join" }), h("p", {}, "Scan to join"), h("p.small", {}, `Hunt number ${id}`)),
     h("footer.live", {}, tally, news), end);
-  const sky = new Sky(view, sector);
-  sky.drifting = true;
-  sky.home();
+  helm.chart(sector);
+  const { sea } = helm;
+  sea.drifting = true;
+  sea.home();
+  helm.leaveTitle();
+  stage.showSea();
+  void wash("", 0, 1500);
 
   const say = (text: string, kind = "") => {
     news.prepend(h("li", { className: kind }, text));
@@ -43,6 +48,9 @@ export async function screen(root: HTMLElement, { chain, galaxy }: World, id: nu
   const flare = (p: Hunter) => {
     const el = h("div.flare", {}, h("small", {}, p.place === 1 ? "The star is found" : `${nth(p.place)} place`), h("strong", {}, p.nickname), live.hunt.prize > 0n && h("span", {}, `${xlm(live.hunt.prize)} paid on Stellar`));
     root.append(el);
+    beaconSound();
+    stage.flash = 1.2;
+    setTimeout(() => (stage.flash = 0), 1800);
     setTimeout(() => el.remove(), 7000);
   };
 
@@ -50,6 +58,7 @@ export async function screen(root: HTMLElement, { chain, galaxy }: World, id: nu
   function draw() {
     const was = new Map(seen?.crew.map((p) => [p.address, p]) ?? []);
     const flares: Hunter[] = [];
+    if (seen && live.crew.length > seen.crew.length) click();
     for (const p of live.crew) {
       const old = was.get(p.address);
       if (seen && !old) say(`${p.nickname} came aboard`);
@@ -58,12 +67,26 @@ export async function screen(root: HTMLElement, { chain, galaxy }: World, id: nu
     }
     if (seen && live.hints.length > seen.hints.length) say("A new hint has arrived", "claim");
     flares.sort((a, b) => a.place - b.place).forEach((p, i) => setTimeout(() => flare(p), i * 2500));
-    sky.tag(live.crew.filter((p) => p.home).map((p) => ship(p, !!seen && !was.get(p.address)?.home)));
+    sea.tag(live.crew.filter((p) => p.home).map((p) => ship(p, !!seen && !was.get(p.address)?.home)));
     help.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)));
     const r = results(live.crew);
     tally.textContent = `${plural(r.joined, "explorer")} aboard · ${plural(r.settled, "star")} claimed · ${r.found} of ${live.hunt.places} ${live.hunt.places === 1 ? "prize" : "prizes"} won`;
+    const news = seen && !seen.revealed && live.revealed;
     seen = live;
     if (over()) finale();
+    if (news) void unveil();
+  }
+
+  /** The answer: the whole room flies to the hidden star, then back to its constellation. */
+  async function unveil() {
+    const star = galaxy.systemAt(live.revealed!.x, live.revealed!.y);
+    if (!star) return;
+    root.classList.add("unveiling");
+    await helm.hop(star, false);
+    card(star.name, "The hidden star");
+    await new Promise((r) => setTimeout(r, 11_000));
+    root.classList.remove("unveiling");
+    await helm.map();
   }
 
   function finale() {
@@ -71,31 +94,31 @@ export async function screen(root: HTMLElement, { chain, galaxy }: World, id: nu
     root.classList.add("over");
     if (!finished) {
       finished = true;
-      sky.light(homes);
-      sky.join(constellation(homes));
-      sky.drifting = false;
-      sky.inset(innerHeight * 0.3);
-      sky.frame(homes);
+      sea.light(homes);
+      sea.join(constellation(homes));
+      sea.drifting = false;
+      sea.inset(innerHeight * 0.3);
+      stage.setFloor(innerHeight * 0.3);
+      sea.frame(homes);
     }
     end.hidden = false;
     end.replaceChildren(
       h("small", {}, "Your constellation"),
       h("h2", {}, homes.length ? `${plural(homes.length, "star")}, claimed by this room` : "No stars were claimed"),
       h("p", {}, [winners.length ? `Found by ${winners.map((p) => p.nickname).join(", ")}` : "Nobody found the hidden star", live.revealed && `It was ${names.get(spot(live.revealed)) ?? spot(live.revealed)}`, r.found > 1 && `${clockText(r.typical!)} to find it, typically`].filter(Boolean).join(" · ")),
-      ...(homes.length ? [h("button", { onclick: () => void savePoster(live, sector) }, "Save the poster")] : []));
+      ...(homes.length ? [h("button.contact-button", { onclick: () => void savePoster(live, sector) }, "Save the poster")] : []));
   }
 
-  const feed = follow(chain, id, 2500, (s) => {
+  follow(chain, id, 2500, (s) => {
     const same = JSON.stringify([s.crew, s.hints, s.revealed]) === JSON.stringify([live.crew, live.hints, live.revealed]);
     live = s;
     if (!same) draw();
   }, (lost) => root.classList.toggle("lost", lost));
-  const tick = setInterval(() => {
+  setInterval(() => {
     const left = live.hunt.endsAt - now();
     clock.textContent = clockText(left);
     clock.classList.toggle("soon", left < 60);
     if (over() && !finished) draw();
   }, 250);
   draw();
-  return () => (feed.stop(), clearInterval(tick), sky.destroy(), root.classList.remove("big", "over", "lost"));
 }

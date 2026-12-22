@@ -2,11 +2,12 @@
 // transactions signed in this browser.
 import { Account, Address, Asset, BASE_FEE, Contract, nativeToScVal, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { Keypair, Transaction } from "@stellar/stellar-sdk";
-import { claimKey, recordKey } from "yonder-kit/beacon";
+import { beaconAt, claimKey, LEDGERS_PER_DAY, recordKey, relight } from "yonder-kit/beacon";
 import { certificateId } from "yonder-kit/galaxy";
 import { Refusal, spot } from "./chain.ts";
-import type { Chain, Hunt, Hunter, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import type { Chain, Discovery, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 import type { NETWORK } from "./config.ts";
+import type { Told } from "./proof.ts";
 
 const { ScVal } = xdr;
 const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
@@ -15,6 +16,8 @@ const text = (s: string) => ScVal.scvString(s);
 const who = (address: string) => new Address(address).toScVal();
 const bytes = (b: Uint8Array) => ScVal.scvBytes(b);
 
+/** The most ledgers Stellar looks through for one question about events. */
+const EVENT_SPAN = 10_000;
 /** Players per request: each has two records, and Stellar answers for 200. */
 const PAGE = 100;
 /** Room for about 90 more people in a hunt's crew list. */
@@ -73,13 +76,43 @@ export class Stellar implements Chain {
     return new Set(stars.filter((_, i) => claims[i]).map(spot));
   }
 
+  async discovery(star: Place): Promise<Discovery | null> {
+    const { entries, latestLedger } = await this.#server.getLedgerEntries(claimKey(this.contract, star.x, star.y));
+    if (!entries.length) return null;
+    const c = scValToNative(contractValue(entries[0].val)), until = entries[0].liveUntilLedgerSeq;
+    return { pilot: c.pilot, ledger: c.ledger, points: c.points, beacon: until ? beaconAt(until, latestLedger) : null };
+  }
+
+  async pilot(address: string): Promise<Pilot> {
+    const [p] = await this.#records([recordKey(this.contract, "Pilot", who(address))]);
+    return p?.stars ? { stars: p.stars, points: p.points, home: { x: p.x, y: p.y } } : { stars: 0, points: 0, home: null };
+  }
+
+  async news(days: number): Promise<News[]> {
+    const { sequence } = await this.#server.getLatestLedger();
+    const spans = Array.from({ length: Math.ceil((days * LEDGERS_PER_DAY) / EVENT_SPAN) }, (_, i) => sequence - (i + 1) * EVENT_SPAN);
+    const filters = [{ type: "contract" as const, contractIds: [this.contract], topics: [[ScVal.scvSymbol("claimed").toXDR("base64"), "*"]] }];
+    // An old span may already be forgotten; what is left is still worth showing.
+    const parts = await Promise.allSettled(spans.map((startLedger) => this.#server.getEvents({ startLedger, endLedger: startLedger + EVENT_SPAN, filters, limit: 1000 })));
+    if (parts[0].status === "rejected") throw parts[0].reason;
+    return parts.flatMap((p) => (p.status === "fulfilled" ? p.value.events : []))
+      .map((e) => ({ ...(scValToNative(e.value) as Place & { points: number }), pilot: scValToNative(e.topic[1]) as string, ledger: e.ledger }))
+      .sort((a, b) => b.ledger - a.ledger);
+  }
+
+  star = (star: Place) => this.#ask<Told>("star", i32(star.x), i32(star.y));
+
   async certificate(star: Place): Promise<string | null> {
-    // Asking the contract to draw is free: the call is only simulated.
+    const uri = await this.#ask<string>("token_uri", nativeToScVal(certificateId(star.x, star.y), { type: "u64" }));
+    return uri && JSON.parse(atob(uri.slice(uri.indexOf(",") + 1))).image;
+  }
+
+  /** The contract's answer to a question, or null if it refuses. Free, and needs
+   *  no account: the call is only simulated. */
+  async #ask<T>(method: string, ...args: xdr.ScVal[]): Promise<T | null> {
     const nobody = new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0");
-    const result = await this.#server.simulateTransaction(this.#build(nobody, "token_uri", nativeToScVal(certificateId(star.x, star.y), { type: "u64" })));
-    if (!rpc.Api.isSimulationSuccess(result)) return null;
-    const uri: string = scValToNative(result.result!.retval);
-    return JSON.parse(atob(uri.slice(uri.indexOf(",") + 1))).image;
+    const result = await this.#server.simulateTransaction(this.#build(nobody, method, ...args));
+    return rpc.Api.isSimulationSuccess(result) ? plainNumbers(scValToNative(result.result!.retval)) : null;
   }
 
   // --- Writing ---
@@ -114,6 +147,17 @@ export class Stellar implements Chain {
     return { ...receipt, place: value as number };
   }
 
+  async relight(payer: Keypair, star: Place): Promise<Receipt> {
+    const start = performance.now();
+    const tx = await relight(this.#server, this.#net.passphrase, payer.publicKey(), this.contract, star);
+    tx.sign(payer);
+    const { hash } = await this.#server.sendTransaction(tx);
+    const done = await this.#server.pollTransaction(hash, { attempts: 60, sleepStrategy: () => 700 });
+    if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Refusal(0, "Stellar did not relight it. Please try again.");
+    return { hash, seconds: (performance.now() - start) / 1000 };
+  }
+
+  about = (address: string) => `${this.#net.explorer}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
   link = (receipt: Receipt) => `${this.#net.explorer}/tx/${receipt.hash}`;
 
   #build(source: Account, method: string, ...args: xdr.ScVal[]) {
@@ -169,6 +213,10 @@ function refusal(error: unknown): unknown {
 /** A contract struct: a map whose keys are symbols in alphabetical order. */
 const struct = (fields: Record<string, xdr.ScVal>) =>
   ScVal.scvMap(Object.keys(fields).sort().map((k) => new xdr.ScMapEntry({ key: ScVal.scvSymbol(k), val: fields[k] })));
+
+/** The contract's 64-bit numbers, all small enough, as ordinary ones. */
+const plainNumbers = (v: any): any =>
+  typeof v === "bigint" ? Number(v) : Array.isArray(v) ? v.map(plainNumbers) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plainNumbers(x)])) : v;
 
 function contractValue(entry: xdr.LedgerEntryData): xdr.ScVal {
   if (entry.type !== "contractData") throw new Error(`not a contract record: ${entry.type}`);

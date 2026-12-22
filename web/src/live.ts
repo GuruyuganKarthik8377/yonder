@@ -6,21 +6,16 @@ import galaxyUrl from "yonder-kit/galaxy.wasm?url";
 import type { Chain, Place, Snapshot } from "./chain.ts";
 import { CONTRACT, NETWORK } from "./config.ts";
 
-export interface World {
-  chain: Chain;
-  galaxy: Galaxy;
-  /** Whether nothing here reaches the network. */
-  rehearsal: boolean;
-}
+export const openGalaxy = (): Promise<Galaxy> => Galaxy.load(fetch(galaxyUrl));
 
-export async function openWorld(): Promise<World> {
-  const galaxy = await Galaxy.load(fetch(galaxyUrl));
+/** Connects to Stellar. In development, ?rehearsal uses a stand-in instead. */
+export async function openChain(galaxy: Galaxy): Promise<{ chain: Chain; rehearsal: boolean }> {
   if (import.meta.env.DEV && new URLSearchParams(location.search).has("rehearsal")) {
     const { Rehearsal } = await import("./rehearsal.ts");
-    return { galaxy, rehearsal: true, chain: new Rehearsal(localStorage, (x, y) => !!galaxy.systemAt(x, y)) };
+    return { rehearsal: true, chain: new Rehearsal(localStorage, (x, y) => !!galaxy.systemAt(x, y)) };
   }
   const { Stellar } = await import("./stellar.ts");
-  return { galaxy, rehearsal: false, chain: new Stellar(NETWORK, CONTRACT) };
+  return { rehearsal: false, chain: new Stellar(NETWORK, CONTRACT) };
 }
 
 /** The address of a page of this site. */

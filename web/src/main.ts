@@ -1,48 +1,1266 @@
-import "@fontsource/jost/300.css";
-import "@fontsource/jost/400.css";
-import "@fontsource/jost/500.css";
+// The journey: the title, the flight to a first star, and exploring from there.
+// Hunts have pages of their own (play.ts, organise.ts, screen.ts) on the same stage.
 import "./style.css";
-import { plain, Refusal } from "./chain.ts";
-import { CONTRACT } from "./config.ts";
-import { openWorld } from "./live.ts";
-import type { World } from "./live.ts";
-import { h } from "./ui.ts";
+import "./hunt.css";
+import { points } from "yonder-kit/galaxy";
+import { beaconSound, initAudio, isMuted, setMuted, tick, warpSound } from "./audio.ts";
+import { pngOf } from "./certificate.ts";
+import { plain as friendly, Refusal, spot } from "./chain.ts";
+import type { Chain, Discovery, News, Pilot, Place } from "./chain.ts";
+import { Clock } from "./clock.ts";
+import { CONTRACT, COORD_MAX, LEDGER_MS, NETWORK } from "./config.ts";
+import { cellOf, tidyName, type Cosmos, type Planet, type StarPoint, type System } from "./cosmos.ts";
+import { tank } from "./fuel.ts";
+import { Helm } from "./helm.ts";
+import { openChain, openGalaxy } from "./live.ts";
+import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, OPENING, plain as spoken, type Line, planetLines, planetQuestion, QUESTIONS, SUPPLY_LINE, warpLine } from "./narration.ts";
+import { asTold, differences, rows, type Row } from "./proof.ts";
+import type { Stage } from "./scene.ts";
+import { guest, hasGuest } from "./session.ts";
+import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
+import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 
-type Page = (root: HTMLElement, world: World, id: number) => Promise<void | (() => void)>;
+const short = (a: string) => (a.length > 12 ? `${a.slice(0, 5)}…${a.slice(-4)}` : a);
+const fmt = (n: number) => n.toLocaleString("en-US");
+const count = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? "" : "s"}`;
+const pad = (n: number) => String(n).padStart(2, "0");
 
-const PAGES: Record<string, () => Promise<Page>> = {
-  "": async () => (await import("./home.ts")).home,
-  play: async () => (await import("./play.ts")).play,
-  organise: async () => (await import("./organise.ts")).organise,
-  run: async () => (await import("./organise.ts")).run,
-  screen: async () => (await import("./screen.ts")).screen,
+// ================= scenes =================
+const SCENES = ["Beginning", "Mission", "Galaxy", "Jump", "Arrival", "Flyby", "Explorers"] as const;
+const LAST = SCENES.length - 1;
+let scene = 0;
+let reached = 0;
+let busy = false;
+let autoTimer = 0;
+
+let cosmos: Cosmos;
+let stage: Stage;
+const clock = new Clock();
+let speed = 1;
+let simH = 0;
+let lastT = performance.now();
+let sys: System | null = null;
+let disco: Discovery | null | undefined; // who the chain says discovered sys; undefined until it has been read
+/** The connection to Stellar, made once and only when something needs it: the title doesn't wait for it. */
+let link_: Promise<Chain> | null = null;
+const chain = () => (link_ ??= openChain(cosmos).then((c) => c.chain).catch((e) => ((link_ = null), Promise.reject(e))));
+/** This browser's guest account, or "" until it has one. */
+const myAddress = () => (hasGuest() ? guest().publicKey() : "");
+const about = (address: string) => `${NETWORK.explorer}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
+const out = (href: string, label: string, cls = "log__link") => `<a class="${cls}" href="${href}" target="_blank" rel="noopener">${label} ↗</a>`;
+let focus = -1;
+let exploring = false;
+let piloting = false;
+
+// ================= the log =================
+type Layout = "center" | "left";
+interface LogSpec {
+  layout: Layout;
+  bright?: boolean;
+  question?: string; // the headline the lines answer
+  lines: Line[];
+  data?: string;
+  actions?: string;
+}
+const log = $("log");
+let logToken = 0;
+
+/** Log exit: fade out of focus. */
+async function hideLog(): Promise<void> {
+  logToken++;
+  hush();
+  if (!log.hasAttribute("data-shown")) return;
+  log.removeAttribute("data-shown");
+  await sleep(reducedMotion ? 150 : 600);
+}
+
+// ================= scene transitions =================
+const reveal = (ms = 1100) => (Number(getComputedStyle($("fade")).opacity) > 0 ? wash("", 0, ms) : Promise.resolve());
+
+/** Freeze the last frame, switch scenes underneath, then open the new one through a window:
+ *  "side" sweeps in from the right.
+ *  Driven per frame with smootherstep stages, so the edges never jump in speed. */
+const smooth = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
+const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
+const WIPES = {
+  // a strip right of centre snaps to the right edge, holds at half, then sweeps left over everything
+  side: {
+    ms: 2500,
+    rect(t: number) {
+      const a = smooth(clamp01(t / 0.24)), b = smooth(clamp01((t - 0.42) / 0.58));
+      return [0, 30 * (1 - a), 9 * (1 - a), (46 + 4 * a) * (1 - b)];
+    },
+  },
 };
+async function wipe(kind: keyof typeof WIPES, swap: () => void) {
+  if (reducedMotion) return swap();
+  const canvas = $("stage"), snap = $<HTMLCanvasElement>("snap"), { ms, rect } = WIPES[kind];
+  stage.snapshotTo(snap);
+  snap.hidden = false;
+  const clip = (t: number) => (canvas.style.clipPath = `inset(${rect(t).map((v) => `${v.toFixed(3)}%`).join(" ")})`);
+  clip(0);
+  swap();
+  const t0 = performance.now();
+  await new Promise<void>((done) => {
+    const frame = (now: number) => {
+      const t = clamp01((now - t0) / ms);
+      clip(t);
+      if (t < 1) requestAnimationFrame(frame);
+      else done();
+    };
+    requestAnimationFrame(frame);
+  });
+  canvas.style.clipPath = "";
+  snap.hidden = true;
+}
 
-const app = document.getElementById("app")!;
-let world: Promise<World> | null = null, leave: void | (() => void), visit = 0;
+/** Show the log for the current scene and type (or speak) its lines. Resolves when done or replaced. */
+async function showLog(spec: LogSpec): Promise<boolean> {
+  await hideLog();
+  const token = ++logToken;
+  log.className = `log log--${spec.layout}${spec.bright ? " log--bright" : ""}`;
+  $("logQ").textContent = "";
+  $("logBody").innerHTML = spec.lines.map(() => `<p class="log__text"><span class="t"></span><span class="u"></span></p>`).join("");
+  $("logData").innerHTML = spec.data ?? "";
+  markData();
+  $("logActions").innerHTML = spec.actions ?? "";
+  $("logActions").hidden = !spec.actions;
+  const ps = [...$("logBody").children] as HTMLElement[];
+  spec.lines.forEach((l, i) => (ps[i].querySelector(".u")!.innerHTML = marked(l.text, 0, Infinity)));
+  log.setAttribute("data-typing", "");
+  void log.offsetWidth;
+  log.setAttribute("data-shown", "");
+  syncPanel();
+  if (spec.question) titleIn($("logQ"), spec.question);
+  await sleep(reducedMotion ? 0 : 250);
+  for (let i = 0; i < spec.lines.length; i++) {
+    if (token !== logToken) return false;
+    const p = ps[i];
+    const line = spec.lines[i].text;
+    await speak({ text: spoken(line), clips: spec.lines[i].clips }, (_text, upto) => {
+      if (token !== logToken) return;
+      p.querySelector(".t")!.innerHTML = marked(line, 0, upto);
+      p.querySelector(".u")!.innerHTML = marked(line, upto, Infinity);
+    });
+    if (token !== logToken) return false;
+  }
+  log.removeAttribute("data-typing");
+  return true;
+}
 
-async function show() {
-  const mine = ++visit;
-  leave?.();
-  leave = undefined;
-  app.replaceChildren(h("p.loading", {}, "Lighting the stars"));
-  const [, name = "", id = ""] = location.hash.split("/");
-  const root = h("div.root", { className: `root ${name || "home"}` });
-  try {
-    const page = await (PAGES[name] ?? PAGES[""])();
-    const w = await (world ??= openWorld());
-    if (name && PAGES[name] && !w.rehearsal && !CONTRACT) throw new Refusal(0, "Yonder is not on Stellar yet: no contract is set in config.ts.");
-    if (mine !== visit) return;
-    app.replaceChildren(root);
-    if (w.rehearsal) root.append(h("p.rehearsal", {}, "Rehearsal"));
-    const done = await page(root, w, Number(id));
-    if (mine === visit) leave = done;
-    else done?.();
-  } catch (e) {
-    if (mine !== visit) return;
-    world = null;
-    app.replaceChildren(h("div.page", {}, h("a.back", { href: "#/" }, "Yonder"), h("p.error", { role: "alert" }, plain(e)), h("button", { onclick: () => void show() }, "Try again")));
+/** HTML for plain-text characters [from, to) of a line, with its *marked* phrase as <em>. */
+function marked(line: string, from: number, to: number): string {
+  let out = "", i = 0, em = false, open = false;
+  for (const ch of line) {
+    if (ch === "*") { em = !em; continue; }
+    if (i >= from && i < to) {
+      if (em !== open) (out += em ? "<em>" : "</em>"), (open = em);
+      out += esc(ch);
+    }
+    i++;
+  }
+  return open ? out + "</em>" : out;
+}
+
+/** A headline arrives word by word, rising into focus. */
+function titleIn(el: HTMLElement, text: string) {
+  el.innerHTML = text.split(" ").map((w, i) => `<i class="word" style="--i:${i}">${esc(w)}</i>`).join(" ");
+}
+
+const markData = () => log.toggleAttribute("data-has-data", !!$("logData").querySelector(".log__text"));
+
+/** Re-render only the data / actions part (claim state, time-lapse) without retyping. */
+function refreshLogParts(data?: string, actions?: string) {
+  if (data !== undefined) $("logData").innerHTML = data;
+  markData();
+  if (actions !== undefined) {
+    $("logActions").innerHTML = actions;
+    $("logActions").hidden = !actions;
   }
 }
-addEventListener("hashchange", () => void show());
-void show();
+
+/** Shift the 3D view so the system sits beside the log, not under it. */
+function syncPanel() {
+  if (!stage) return;
+  const left = log.classList.contains("log--left") && log.hasAttribute("data-shown");
+  const d = $("dossier"), right = d.classList.contains("dossier--on") ? innerWidth - d.getBoundingClientRect().left : 0;
+  if (scene === 4 && innerWidth > 760) return stage.setPanel(0); // Arrival: the system sits in the middle of the screen
+  stage.setPanel((left ? log.getBoundingClientRect().right : 0) - right); // centre the system in the gap between
+}
+
+// ================= journey arc =================
+function buildJourney() {
+  const ol = $("steps");
+  // points on the arc "M0 20 A610 610 0 0 1 260 20"
+  const R = 610, cx = 130, cy = 20 + Math.sqrt(R * R - 130 * 130);
+  SCENES.forEach((name, i) => {
+    const x = 12 + (i / LAST) * 236;
+    const y = cy - Math.sqrt(R * R - (x - cx) ** 2);
+    const li = document.createElement("li");
+    li.innerHTML = `<button class="journey__step" style="--x:${(x / 260) * 100}%;--y:${y}px" data-step="${i}"><span class="u-visually-hidden">${pad(i)} ${name}</span></button>`;
+    ol.appendChild(li);
+  });
+}
+/** Arrival: the lander waits bottom centre and the first flight key takes it. */
+const FLY_START = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyR", "KeyF", "KeyQ", "KeyE"]);
+function syncShip() {
+  if (!stage) return;
+  const front = scene === 4 && !exploring;
+  stage.setShipFront(front);
+  document.body.classList.toggle("ship-ready", front && !piloting);
+}
+function flyFromArrival(code?: string) {
+  setPilot(true);
+  if (piloting && code) stage.ships?.press(code);
+}
+
+function updateJourney() {
+  syncShip();
+  document.body.dataset.scene = String(scene);
+  document.body.classList.toggle("film", scene > 0 && scene !== 3); // the bars open for the jump
+  document.querySelectorAll<HTMLButtonElement>(".journey__step").forEach((b, i) => {
+    b.toggleAttribute("aria-current", i === scene);
+    b.toggleAttribute("data-passed", i < scene);
+    b.setAttribute("aria-disabled", String(i > reached));
+  });
+  $("journeyLabel").textContent = `${pad(scene)} · ${SCENES[scene]}`;
+  $("journey").classList.toggle("journey--on", scene > 0);
+  const cue = $("cue");
+  cue.hidden = scene === 0;
+  $("skipBtn").hidden = scene >= 3; // skipping mid-jump would leave the tunnel running
+  $("timeCtl").hidden = scene !== 4 && scene !== 5;
+  cue.toggleAttribute("data-start", scene <= 1);
+  cue.toggleAttribute("data-end", scene === LAST);
+  cue.toggleAttribute("data-busy", busy);
+}
+
+// ================= navigation =================
+let sceneVisit = 0; // bumps on every scene change, so a scene's delayed steps can tell they've been left
+async function goTo(n: number, opts: { force?: boolean } = {}) {
+  n = Math.max(0, Math.min(LAST, n));
+  if ((busy && !opts.force) || (n === scene && !opts.force)) return;
+  if (n > reached + 1 && !opts.force) return;
+  if (n === 5 && sys && !sys.planets.length) n = scene === 6 ? 4 : 6; // no planets to visit: step over the chapter
+  clearTimeout(autoTimer);
+  card("", "");
+  if (exploring) setExplore(false, false);
+  if (piloting) setPilot(false, false);
+  if (n !== 4) hideDossier();
+  const from = scene;
+  busy = true;
+  scene = n;
+  sceneVisit++;
+  reached = Math.max(reached, n);
+  updateJourney();
+  tick();
+  try {
+    await enter(n, from);
+  } finally {
+    busy = false;
+    updateJourney();
+  }
+}
+const next = () => goTo(scene + 1);
+const prev = () => (scene > 1 ? goTo(scene === 4 ? 2 : scene - 1) : undefined); // back from Arrival skips the jump
+
+/** during the intro, move on by itself once the narrator finishes */
+function autoNext(after: number) {
+  clearTimeout(autoTimer);
+  const at = scene;
+  autoTimer = window.setTimeout(() => scene === at && !busy && next(), after);
+}
+
+let target: System;
+
+let titleRead = false; // read, or being read
+async function readTitle() {
+  if (titleRead || scene !== 0 || modal.open) return;
+  titleRead = true;
+  titleRead = await readOut(OPENING);
+}
+/** Into the journey. If the browser kept the title silent until this click, it is read first; a second click skips it. */
+async function begin() {
+  if (!titleRead && !isMuted()) {
+    $("beginBtn").textContent = "Skip";
+    await readTitle();
+  }
+  if (scene === 0) void goTo(1);
+}
+
+async function enter(n: number, from: number) {
+  if (n === 0) return void home();
+  if (from === 0) hush(); // the title may still be being read
+  $("opening").classList.add("opening--gone");
+  // going back (not the planet <-> system camera moves): fade through black
+  if (n < from && !(n === 4 && from === 5)) {
+    await Promise.all([hideLog(), wash("#000", 1, 700)]);
+  }
+  if (n === 1) {
+    stage.showHorizon(target.star.color);
+    void reveal();
+    const typed = Promise.all([stage.sunrise(2.6), sleep(reducedMotion ? 0 : 1300).then(() => 0)]);
+    await typed;
+    showLog({ layout: "center", question: QUESTIONS.mission, lines: INTRO.slice(0, 2), data: missionData() }).then((ok) => ok && autoNext(3400));
+    return;
+  }
+  if (n === 2) {
+    // the log fades as the camera starts to push into the moon; its dark face fills the screen,
+    // then the galaxy rises out of the black (the text arrives on the dark, as in the reference)
+    const stars = cosmos.areaStars(target.x - 90, target.y - 90, 180, 180);
+    await Promise.all([hideLog(), from === 1 ? stage.dive(2.4) : wash("#000", 1, 700)]);
+    await wash("#000", 1, from === 1 ? 180 : 0);
+    stage.showGalaxy(stars, target.x, target.y, 0.9);
+    stage.galaxyFlight(20);
+    void reveal(1900);
+    await sleep(500);
+    showLog({ layout: "left", question: QUESTIONS.galaxy, lines: [INTRO[2], courseLine(target)], data: galaxyData(target, stars) }).then((ok) => ok && autoNext(3400));
+    return;
+  }
+  if (n === 3) {
+    // the jump starts straight from the Galaxy view (no wipe): the log fades as the stars begin to stream
+    const JUMP = 4.4, jumpAt = performance.now();
+    const fading = hideLog();
+    stage.setPanel(0); // ease the tunnel to the screen centre
+    if (from !== 2) stage.showGalaxy(cosmos.areaStars(target.x - 90, target.y - 90, 180, 180), target.x, target.y, 0.9); // the same sky as Galaxy
+    warpSound(JUMP);
+    const jump = stage.warpJump(JUMP, from === 2);
+    await fading;
+    void reveal(300);
+    showLog({ layout: "center", question: QUESTIONS.jump, lines: [warpLine(target)], data: jumpData(sys !== target ? sys : null, target) });
+    // the flash builds with the last of the acceleration and peaks as the jump ends
+    const me = sceneVisit; // a chapter click mid-jump leaves; the flash and the arrival must not follow it there
+    await Promise.all([jump, sleep(reducedMotion ? 0 : (JUMP - 0.52) * 1000 - (performance.now() - jumpAt)).then(async () => { if (me === sceneVisit) await Promise.all([wash("#fff", 1, 520), hideLog()]); })]);
+    if (me === sceneVisit) return void goTo(4, { force: true });
+    return;
+  }
+  if (n === 4) return arrive(target, from);
+  if (n === 5) {
+    if (!sys) return;
+    if (from === 6) {
+      stage.resume();
+      void reveal(900);
+    }
+    if (focus < 0) focus = Math.max(0, sys.planets.findIndex((p) => p.habitable));
+    return flyby(focus);
+  }
+  if (n === 6) return explorers();
+}
+
+// ================= Act 3/4: arrival =================
+async function arrive(s: System, from: number) {
+  const fading = hideLog(); // fades alongside whatever the camera does next
+  const fresh = sys !== s || from === 3; // a jump always lands from its white flash, even back at the same star
+  sys = s;
+  if (fresh) {
+    focus = -1;
+    disco = undefined;
+    claimState = {};
+    history.replaceState(null, "", `#${s.x},${s.y}`);
+    $("coordTxt").textContent = `· ${s.x}, ${s.y}`;
+    if (from !== 3) await Promise.all([fading, wash("#000", 1, 500)]); // skipped here: rise out of black, not the warp flash
+    stage.showSystem(s);
+    refreshDiscovery();
+    void reveal(from === 3 ? 1600 : 1300);
+    card(s.name, `${s.star.spectral} ${s.star.kind}`);
+    // the log starts while the camera is still settling in, as in the reference
+    await Promise.race([stage.arrive(), sleep(reducedMotion ? 0 : 3300)]);
+  } else if (from >= 5) {
+    focus = -1;
+    if (from === 6) stage.resume();
+    void reveal(900);
+    await Promise.all([fading, stage.overview()]);
+  }
+  await fading;
+  void showLog({ layout: "left", question: QUESTIONS.arrival, lines: [...(tank.endless ? [] : [SUPPLY_LINE]), ...captainsLog(s)], data: systemData(), actions: systemActions() }); // narration never blocks paging
+  showDossier(s);
+}
+
+// The log holds narration and one main action, as in the reference; extras are small text links.
+const link = (act: string, label: string) => `<button class="log__link" data-act="${act}">${label}</button>`;
+
+/** The flag: a paragraph after the narration, re-rendered in place as the chain answers. */
+function systemData(): string {
+  return `<p class="log__text log__flag">${flagLine()}</p>`;
+}
+
+let claimState: { pending?: string; error?: string } = {};
+let unread = ""; // why the last read of the chain failed
+function flagLine(): string {
+  const s = sys!;
+  if (claimState.pending) return `<span class="pending">${esc(claimState.pending)}</span>`;
+  const err = claimState.error ? ` <span class="err">${esc(claimState.error)}</span>` : "";
+  if (disco === undefined) return unread ? `<span class="err">${esc(unread)}</span> Exploring still works.` : `<span class="pending">Reading Stellar</span>`;
+  if (disco) {
+    const { pilot, ledger, beacon } = disco;
+    const days = beacon ? ` Its beacon shines for ${count(Math.round(beacon.daysLeft), "more day")}.` : "";
+    return pilot === myAddress()
+      ? `Your flag flies here, planted in ledger ${fmt(ledger)} for ${count(disco.points, "point")}.${days}${err}`
+      : `Discovered by <a href="${about(pilot)}" target="_blank" rel="noopener">${esc(short(pilot))}</a> in ledger ${fmt(ledger)}.${days}${err}`;
+  }
+  return `No explorer has ever claimed ${esc(s.name)}. It is ${esc(s.star.rarity.toLowerCase())}, and worth ${count(points(s), "point")}. Claiming is free and needs no wallet.${err}`;
+}
+
+function systemActions(): string {
+  const main = disco === null && !claimState.pending
+    ? `<button class="contact-button" data-act="claim">Claim this star</button>`
+    : `<button class="contact-button" data-act="warp">Warp on</button>`;
+  const dim = disco?.beacon && disco.beacon.brightness < 0.97 && !claimState.pending;
+  return `${main}<span class="log__links">${disco === null ? link("warp", "Warp on") : ""}${disco ? link("certificate", "Certificate") : ""}${dim ? link("relight", "Relight its beacon") : ""}${link("prove", "Ask the chain")}${narrow() ? link("record", "Star record") : ""}${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}${sys?.planets.length ? link("planets", "Planets") : ""}${link("jump", "Jump to")}</span>`;
+}
+
+function rerenderSystem() {
+  if (scene === 4 && sys) refreshLogParts(systemData(), systemActions());
+}
+
+/** Read from Stellar who holds this star. A failed read keeps what was read before. */
+async function refreshDiscovery() {
+  if (!sys) return;
+  const at = sys;
+  try {
+    const d = await (await chain()).discovery(at);
+    unread = "";
+    if (sys === at) disco = d;
+  } catch (e) {
+    unread = friendly(e);
+  }
+  rerenderSystem();
+}
+
+// ================= Act 4: flyby =================
+async function flyby(i: number) {
+  if (!sys) return;
+  const s = sys, p = s.planets[i];
+  focus = i;
+  card(`${s.name} ${p.letter}`, p.typeName);
+  await Promise.all([hideLog(), stage.flyTo(i, true)]);
+  // live: where the planet stands on its orbit in the current ledger
+  const data = kv([
+    ["Orbit", `${(p.orbitMAU / 1000).toFixed(3)} AU`],
+    ["Now", `<span id="pAngle">—</span>`],
+    ["Type", esc(p.typeName)],
+    ["Size", `${(p.radiusCE / 100).toFixed(2)} × Earth`],
+    ["Year", yearText(p.periodMDays)],
+    ["Moons", `${p.moons}${p.rings ? " · rings" : ""}`],
+    ["Zone", zoneOf(s, p)],
+  ]);
+  const last = i === s.planets.length - 1;
+  const actions = last
+    ? `<button class="contact-button" data-act="system">Back to ${esc(s.name)}</button><span class="log__links">${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}</span>`
+    : `<button class="contact-button" data-planet="${i + 1}">Next: ${esc(s.name)} ${s.planets[i + 1].letter}</button><span class="log__links">${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}${link("system", `${esc(s.name)} system`)}</span>`;
+  void showLog({ layout: "left", question: planetQuestion(p), lines: planetLines(s, p), data, actions });
+}
+
+async function pickPlanet(i: number) {
+  if (!sys || busy) return;
+  if (scene !== 5) {
+    focus = i;
+    return goTo(5, { force: true });
+  }
+  busy = true;
+  updateJourney();
+  try {
+    await flyby(i);
+  } finally {
+    busy = false;
+    updateJourney();
+  }
+}
+
+// ================= free 3D exploring (Arrival and Flyby) =================
+/** restore: fly back to the view the log describes; false when a scene change takes over the camera */
+function setExplore(on: boolean, restore = true) {
+  if (on === exploring || !stage || (on && (!sys || (scene !== 4 && scene !== 5) || busy))) return;
+  exploring = on;
+  document.body.classList.toggle("exploring", on);
+  syncShip();
+  $("exploreHud").hidden = !on;
+  stage.explore(on);
+  if (on) {
+    stage.setPanel(0);
+    $("exploreName").textContent = scene === 5 && focus >= 0 ? planetTitle(focus) : `The ${sys!.name} system`;
+    $("exploreExit").focus({ preventScroll: true });
+  } else if (restore) {
+    syncPanel();
+    void (scene === 5 && focus >= 0 ? stage.flyTo(focus) : stage.overview());
+  }
+}
+/** Pilot mode: fly the lander to the ring station and dock (ship.ts). Leaving it flies back to the view you came from. */
+function setPilot(on: boolean, restore = true) {
+  if (on === piloting || !stage || (on && (!sys || (scene !== 4 && scene !== 5) || busy || exploring))) return;
+  piloting = on;
+  document.body.classList.toggle("exploring", on); // the same chrome hides as in Explore
+  syncShip();
+  document.body.classList.toggle("piloting", on);
+  if (on) $("pilotHud").hidden = false;
+  else setTimeout(() => void (piloting || ($("pilotHud").hidden = true)), 400); // after the fade-out
+  atControls(on);
+  if (on) {
+    hideDossier();
+    stage.startPilot($("pilotHud"));
+  } else {
+    stage.stopPilot();
+    showLanding(-1);
+    if (restore) {
+      if (scene === 4 && innerWidth > 760 && sys) showDossier(sys);
+      syncPanel();
+      void (scene === 5 && focus >= 0 ? stage.flyTo(focus) : stage.overview());
+    }
+  }
+}
+/** Touchdown: the planet's record in the pilot HUD, from its data and in its own voice. The film after a fresh landing shows
+ *  it one part to a shot (ship.ts, `shot`); after that the parts stand together at the side. */
+function showLanding(i: number, fresh = false) {
+  const el = document.querySelector<HTMLElement>("#pilotHud [data-land]")!;
+  const p = sys?.planets[i];
+  el.hidden = !p;
+  if (!p || !sys) return card("", ""); // lifting off: the title goes too
+  const s = sys, name = `${s.name} ${p.letter}`, voice = planetLines(s, p);
+  if (fresh) card(name, `Touchdown · ${p.typeName}`);
+  const part = (n: number, over: string, head: string, facts: [string, string][]) => `<div class="landing" data-part="${n}">
+    <p class="landing__over">${over}</p>
+    <h3 class="landing__head">${[...head].map((c, i) => `<i style="--i:${i}">${c === " " ? "&nbsp;" : esc(c)}</i>`).join("")}</h3>
+    <dl class="landing__facts">${facts.map(([k, v], i) => `<div style="--i:${i}"><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${voice[n - 1] ? `<p class="landing__voice">${esc(spoken(voice[n - 1].text)).replace(/\n/g, " ")}</p>` : ""}</div>`;
+  el.innerHTML = `<p class="landing__name"><i style="background:${p.color}"></i>${esc(name)}</p>`
+    + part(1, "The planet", p.typeName, [["Radius", `${(p.radiusCE / 100).toFixed(2)} × Earth`]])
+    + part(2, "One year here", yearText(p.periodMDays), [["Moons", String(p.moons)], ["Rings", p.rings ? "Yes" : "No"]])
+    + part(3, "Distance from its star", au(p.orbitMAU), [["Zone", zoneOf(s, p)], ["Habitable", p.habitable ? "Yes" : "No"]]);
+}
+const planetTitle = (i: number) => `${sys!.name} ${sys!.planets[i].letter} · ${sys!.planets[i].typeName}`;
+/** in explore mode a planet click flies there without leaving the mode; the log keeps its planet */
+function visit(i: number) {
+  if (!sys) return;
+  titleIn($("exploreName"), planetTitle(i));
+  void stage.flyTo(i);
+}
+
+// ================= detail lists and the Arrival star record =================
+// Every value below comes from the star's data, the chain or the config; nothing is estimated.
+const kv = (rows: [string, string][]) => `<ul class="log__list">${rows.map(([k, v]) => `<li><span class="k">${k}</span>${v}</li>`).join("")}</ul>`;
+/** A planet's year from its period (milli-days), in days or Earth years. */
+function yearText(md: number) {
+  const days = md / 1000;
+  const yrs = days / 365.25;
+  return days < 730 ? `${days < 2 ? days.toFixed(1) : Math.round(days)} days` : `${yrs < 1000 ? yrs.toFixed(1) : fmt(Math.round(yrs))} Earth years`;
+}
+/** Figures for the star record worked out from the system's own data (nothing assumed beyond physics). */
+function glanceHTML(s: System) {
+  const ps = s.planets;
+  if (!ps.length) return "";
+  const giants = ps.filter((p) => p.type === "GasGiant" || p.type === "IceGiant").length;
+  const inZone = ps.filter((p) => p.inHabitable).length, hab = ps.filter((p) => p.habitable).length;
+  const moons = ps.reduce((n, p) => n + p.moons, 0);
+  const ringed = ps.filter((p) => p.rings).map((p) => p.letter).join(", ");
+  const big = ps.reduce((a, p) => (p.radiusCE > a.radiusCE ? p : a));
+  const quick = ps.reduce((a, p) => (p.periodMDays < a.periodMDays ? p : a)), slow = ps.reduce((a, p) => (p.periodMDays > a.periodMDays ? p : a));
+  const lightS = ((s.hzInnerMAU + s.hzOuterMAU) / 2000) * 499.005; // seconds for light to cross 1 AU
+  const light = lightS < 120 ? `${Math.round(lightS)} s` : lightS < 3600 ? `${Math.round(lightS / 60)} min` : `${Math.floor(lightS / 3600)} h ${Math.round((lightS % 3600) / 60)} min`;
+  return `<p class="dossier__k">At a glance</p>
+    <dl class="dossier__facts">
+      <dt>Rocky · giant</dt><dd>${ps.length - giants} · ${giants}</dd>
+      <dt>In habitable zone</dt><dd>${inZone}${inZone ? ` · ${hab} habitable` : ""}</dd>
+      <dt>Moons, all planets</dt><dd>${fmt(moons)}</dd>
+      <dt>Rings</dt><dd>${ringed || "none"}</dd>
+      <dt>Largest</dt><dd>${big.letter} · ${(big.radiusCE / 100).toFixed(2)} × Earth</dd>
+      <dt>Shortest year</dt><dd>${quick.letter} · ${yearText(quick.periodMDays)}</dd>
+      <dt>Longest year</dt><dd>${slow.letter} · ${yearText(slow.periodMDays)}</dd>
+      <dt>Starlight to the zone</dt><dd>${light}</dd>
+    </dl>`;
+}
+const au = (m: number) => `${(m / 1000).toFixed(m < 100 ? 3 : m < 10_000 ? 2 : 1)} AU`;
+const xSun = (m: number) => { const v = m / 1000; return `${v >= 100 ? fmt(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(v < 0.1 ? 3 : 2)} × Sun`; };
+const narrow = () => innerWidth < 1400; // too small for the star record beside the planets: it opens from a link instead
+const zoneOf = (s: System, p: Planet) =>
+  p.inHabitable ? "Habitable zone" : p.orbitMAU < s.hzInnerMAU ? "Closer in than the habitable zone" : p.orbitMAU > s.frostMAU ? "Beyond the frost line" : "Past the habitable zone";
+
+/** Planets around a star, as "5 · 1 habitable". */
+const planetCount = (s: System) => {
+  const hab = s.planets.filter((p) => p.habitable).length;
+  return `${s.planets.length}${hab ? ` · ${hab} habitable` : ""}`;
+};
+const CLASS_LETTER = "OBAFGKM";
+function missionData() {
+  return kv([
+    ["Grid", `±${fmt(COORD_MAX)} × ±${fmt(COORD_MAX)}`],
+    ["Network", clock.online ? NETWORK.name : "offline"],
+    ["Ledger", `<span class="live-block">—</span>`],
+    ["Planet day", "1 ledger"],
+    ["First stop", `${esc(target.name)} · ${esc(target.star.kind)}`],
+    ["Its planets", planetCount(target)],
+  ]);
+}
+/** Counted from the stars actually drawn: the class mix, and the target's nearest neighbour. */
+function galaxyData(s: System, stars: StarPoint[]) {
+  const by = Array.from(CLASS_LETTER, () => 0);
+  stars.forEach((p) => p.cls >= 0 && p.cls < 7 && by[p.cls]++);
+  const common = by.indexOf(Math.max(...by));
+  const rare = by.reduce((r, n, i) => (n > 0 && (r < 0 || n < by[r]) ? i : r), -1);
+  const near = stars.reduce((d, p) => (p.x === s.x && p.y === s.y ? d : Math.min(d, Math.hypot(p.x - s.x, p.y - s.y))), Infinity);
+  return kv([
+    ["Target", `${esc(s.name)} · ${s.x}, ${s.y}`],
+    ["Star", `${esc(s.star.spectral)} · ${esc(s.star.kind)}`],
+    ["From centre", `${fmt(Math.round(Math.hypot(s.x, s.y)))} grid units`],
+    ["Stars in view", fmt(stars.length)],
+    ...(stars.length ? [
+      ["Most common", `class ${CLASS_LETTER[common]} · ${Math.round((by[common] / stars.length) * 100)}%`],
+      ["Rarest", `class ${CLASS_LETTER[rare]} · ${fmt(by[rare])}`],
+    ] as [string, string][] : []),
+    ...(isFinite(near) ? [["Nearest neighbour", `${near < 10 ? near.toFixed(1) : fmt(Math.round(near))} grid units`] as [string, string]] : []),
+  ]);
+}
+function jumpData(from: System | null, to: System) {
+  return kv([
+    ["From", from ? `${esc(from.name)} · ${from.x}, ${from.y}` : "the galactic map"],
+    ["To", `${esc(to.name)} · ${to.x}, ${to.y}`],
+    ...(from ? [["Distance", `${fmt(Math.round(Math.hypot(to.x - from.x, to.y - from.y)))} grid units`] as [string, string]] : []),
+    ["Star ahead", `${esc(to.star.spectral)} · ${fmt(to.star.tempK)} K`],
+    ["Planets ahead", planetCount(to)],
+    ["Moons ahead", fmt(to.planets.reduce((n, p) => n + p.moons, 0))],
+  ]);
+}
+
+/** The system on one line, log scale: star, habitable zone, frost line, each planet sized by radius. */
+function zoneMap(s: System) {
+  const orbits = s.planets.map((p) => p.orbitMAU);
+  const lo = Math.log(Math.min(s.hzInnerMAU, ...orbits) * 0.6), hi = Math.log(Math.max(s.frostMAU, ...orbits) * 1.3);
+  const x = (m: number) => 14 + ((Math.log(m) - lo) / (hi - lo)) * 236;
+  const dots = s.planets.map((p, i) => {
+    const r = Math.min(7, 2.2 + Math.sqrt(p.radiusCE / 100) * 1.5);
+    return `<circle data-planet="${i}" cx="${x(p.orbitMAU).toFixed(1)}" cy="24" r="${r.toFixed(1)}" fill="${p.color}"${p.habitable ? ' class="hab"' : ""}><title>${esc(s.name)} ${p.letter}</title></circle>`;
+  }).join("");
+  return `<svg class="zonemap" viewBox="0 0 260 44" role="img" aria-label="Map of the ${esc(s.name)} system from the star outward">
+    <circle cx="0" cy="24" r="9" fill="${s.star.color}" />
+    <rect class="zonemap__hz" x="${x(s.hzInnerMAU).toFixed(1)}" y="8" width="${(x(s.hzOuterMAU) - x(s.hzInnerMAU)).toFixed(1)}" height="32" />
+    <line class="zonemap__frost" x1="${x(s.frostMAU).toFixed(1)}" x2="${x(s.frostMAU).toFixed(1)}" y1="6" y2="42" />
+    <text x="${(x(s.frostMAU) + 3).toFixed(1)}" y="12">frost</text>
+    <line class="zonemap__axis" x1="10" x2="252" y1="24" y2="24" />${dots}
+  </svg>`;
+}
+
+function dossierHTML(s: System) {
+  const st = s.star, extras = [s.belt && "asteroid belt", s.comet && "comet"].filter(Boolean).join(", ");
+  const roster = s.planets.map((p, i) => `<li><button data-planet="${i}"><span class="roster__l">${p.letter}</span><span class="roster__t">${esc(p.typeName)}</span><span class="roster__o">${au(p.orbitMAU)}</span><small class="roster__d">${(p.radiusCE / 100).toFixed(1)} × Earth · ${p.moons} ${p.moons === 1 ? "moon" : "moons"}${p.rings ? " · rings" : ""}</small>${p.habitable ? "<em>habitable</em>" : ""}</button></li>`).join("");
+  const on = (k: "orbits" | "zone" | "labels", label: string) => `<button data-layer="${k}" aria-pressed="${stage.layers[k]}">${label}</button>`;
+  return `<p class="dossier__k">Star record · ${s.x}, ${s.y}</p>
+    <h3 class="dossier__name"><i style="background:${st.color}"></i>${esc(s.name)}</h3>
+    <dl class="dossier__facts">
+      <dt>Class</dt><dd>${esc(st.spectral)} · ${esc(st.kind)}</dd>
+      <dt>Rarity</dt><dd>${esc(st.rarity)} · ${count(points(s), "point")}</dd>
+      <dt>Surface</dt><dd>${fmt(st.tempK)} K</dd>
+      <dt>Mass</dt><dd>${xSun(st.massMS)}</dd>
+      <dt>Brightness</dt><dd>${xSun(st.lumMS)}</dd>
+      <dt>Radius</dt><dd>${xSun(st.radiusMS)}</dd>
+      <dt>Habitable zone</dt><dd>${au(s.hzInnerMAU).slice(0, -3)}–${au(s.hzOuterMAU)}</dd>
+      <dt>Frost line</dt><dd>${au(s.frostMAU)}</dd>
+      <dt>Also here</dt><dd>${extras || "—"}</dd>
+    </dl>
+    ${zoneMap(s)}
+    ${glanceHTML(s)}
+    <p class="dossier__k">Planets · ${s.planets.length}</p>
+    <ol class="roster">${roster}</ol>
+    <p class="dossier__k">Show</p>
+    <div class="dossier__layers">${on("orbits", "Orbits")}${on("zone", "Habitable zone")}${on("labels", "Labels")}</div>`;
+}
+function showDossier(s: System) {
+  if (narrow()) return; // opened from the "Star record" link instead
+  const d = $("dossier");
+  d.innerHTML = dossierHTML(s);
+  d.classList.add("dossier--on");
+  syncPanel();
+}
+function hideDossier() {
+  $("dossier").classList.remove("dossier--on");
+  syncPanel();
+}
+
+// ================= Act 7: explorers =================
+const DAYS = 6; // how far back the hall looks: Stellar forgets announcements after a week
+/** The last days' claims, read once in a while. */
+let newsAt = -Infinity, newsRead: Promise<News[]> | null = null;
+function news(): Promise<News[]> {
+  if (!newsRead || performance.now() - newsAt > 60_000) {
+    newsAt = performance.now();
+    newsRead = chain().then((c) => c.news(DAYS));
+    newsRead.catch(() => (newsRead = null));
+  }
+  return newsRead;
+}
+/** The boards of the hall, and the player's own logbook. Every claim also shines on the map. */
+async function hall() {
+  const visit = sceneVisit;
+  try {
+    const c = await chain(), me = myAddress();
+    const [claims, mine] = await Promise.all([news(), me ? c.pilot(me) : null]);
+    if (visit !== sceneVisit) return;
+    stage.showExplored(claims.map((f) => ({ ...f, color: f.pilot === me ? "#ffb84d" : "#fffaf2" })), []);
+    const crews = new Map<string, { stars: number; points: number }>();
+    for (const f of claims) {
+      const p = crews.get(f.pilot) ?? { stars: 0, points: 0 };
+      crews.set(f.pilot, { stars: p.stars + 1, points: p.points + f.points });
+    }
+    const who = (a: string) => (a === me ? "You" : short(a)), name = (p: Place) => cosmos.systemAt(p.x, p.y)?.name ?? spot(p);
+    const top = [...crews].sort(([, a], [, b]) => b.points - a.points).slice(0, 5);
+    refreshLogParts(
+      `${kv([["Recorded on", NETWORK.name], ["Ledger", `<span class="live-block">—</span>`], [`Stars claimed, last ${DAYS} days`, fmt(claims.length)]])}<div class="log__hall">${
+        hallList("Latest discoveries", claims.slice(0, 5).map((f) => [name(f), count(f.points, "point"), who(f.pilot)]), "No discoveries yet. Be the first.")}${
+        hallList("Leading explorers", top.map(([a, p], i) => [`${i + 1}`, who(a), count(p.stars, "star"), count(p.points, "point")]), "Nobody yet.")}${
+        hallList("Your logbook", mine?.stars ? [[count(mine.stars, "star"), count(mine.points, "point"), `latest: ${name(mine.home!)}`]] : [], "Empty. Claim a star to start it.")}</div>`,
+      `<a class="contact-button" href="#/organise">Host a star hunt</a><span class="log__links">${link("joinhunt", "Join a hunt")}${out(about(CONTRACT), "The contract")}</span>`,
+    );
+  } catch (e) {
+    if (scene === 6) refreshLogParts(`<p class="log__text"><span class="err">${esc(friendly(e))}</span></p>`, "");
+  }
+}
+
+async function explorers() {
+  const at = sys ?? target;
+  const stars = cosmos.areaStars(at.x - 90, at.y - 90, 180, 180); // before the freeze, so the wipe starts clean
+  const fading = hideLog();
+  await sleep(reducedMotion ? 0 : 220);
+  await wipe("side", () => {
+    stage.showGalaxy(stars, at.x, at.y, 0.9);
+    stage.galaxyFlight(30, true);
+  });
+  await fading;
+  const done = showLog({ layout: "left", question: QUESTIONS.explorers, lines: [HALL_LINE], data: `<p class="log__text"><span class="pending">Reading Stellar</span></p>` });
+  await hall();
+  void done;
+}
+
+/** The star the title's first jump goes to, with the map of its system. */
+function showTarget() {
+  titleIn($("olTarget"), target.name);
+  $("olTarget").style.setProperty("--star", target.star.color);
+  $("olTargetSub").textContent = `${target.star.spectral} ${target.star.kind} · ${target.planets.length} ${target.planets.length === 1 ? "planet" : "planets"} · ${target.x}, ${target.y}`;
+  $("olMap").innerHTML = zoneMap(target);
+}
+
+/** The newest claim on the chain, on the title. */
+async function latestDiscovery() {
+  try {
+    const [d] = await (await chain()).news(0.5), star = d && cosmos.systemAt(d.x, d.y);
+    if (!star) return;
+    $("olDisco").textContent = star.name;
+    $("olDiscoSub").textContent = `by ${d.pilot === myAddress() ? "you" : short(d.pilot)} · ledger ${fmt(d.ledger)}`;
+    $("olDiscoCell").hidden = false;
+  } catch { /* the title stays as it is */ }
+}
+
+/** Rows of the chain's records, as short lines inside the log. */
+function hallList(title: string, rows: string[][], empty: string) {
+  return `<ul class="log__list"><li><span class="k">${esc(title)}</span></li>${
+    rows.length ? rows.map((r) => `<li>${r.map(esc).join("<span class=\"k\"> · </span>")}</li>`).join("") : `<li>${esc(empty)}</li>`
+  }</ul>`;
+}
+
+// ================= certificates =================
+/** A star's certificate of discovery, as the contract draws it. */
+async function certificateModal(s: System, fresh = false) {
+  const at = spot(s);
+  if (!fresh) openModal("Certificate", `<span class="pending">Asking the contract to draw it</span>`);
+  if (scene === 0) (target = s), showTarget(); // opened from a link: the journey goes to its star
+  let html: string;
+  try {
+    const src = await (await chain()).certificate(s);
+    html = src
+      ? `<img class="cert" src="${esc(src)}" alt="Certificate of discovery for ${esc(s.name)}"><p class="note">${fresh ? "Yours for good. " : ""}The contract drew this picture itself. It is a token (SEP-50) that can never be sold or moved.</p><div class="log__links pc__links"><button class="log__link" data-act="savecert" data-at="${esc(s.name)}">Save picture</button><button class="log__link" data-act="copycert" data-at="${at}">Copy link</button>${
+        sys === s ? "" : `<button class="log__link" data-act="warp" data-at="${at}">Visit ${esc(s.name)}</button>`}</div>`
+      : `<p>Nobody has claimed ${esc(s.name)} yet. The first to do so gets its certificate.</p><div class="log__actions"><button class="contact-button" data-act="warp" data-at="${at}">Fly there</button></div>`;
+  } catch (e) {
+    if (fresh) return; // the claim is safe on the chain, and the star's page keeps the link
+    html = `<p class="form-err">${esc(friendly(e))}</p>`;
+  }
+  if (fresh ? sys === s && !busy && !modal.open : modal.open) openModal(fresh ? `${s.name} is yours` : "Certificate", html);
+}
+async function saveCertificate(star: string, btn: HTMLElement) {
+  try {
+    const url = URL.createObjectURL(await pngOf(modal.querySelector<HTMLImageElement>(".cert")!.src));
+    Object.assign(document.createElement("a"), { href: url, download: `yonder-${star.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    btn.textContent = "Picture saved";
+  } catch {
+    btn.textContent = "Your browser can't save it";
+  }
+}
+
+/** A link to a name's star (#name=…) or a star's certificate (#cert=x,y). */
+function linked() {
+  const cert = location.hash.match(/^#cert=(-?\d{1,7}),(-?\d{1,7})$/), star = cert && cosmos.systemAt(+cert[1], +cert[2]);
+  if (star) return void certificateModal(star);
+  const name = location.hash.match(/^#name=(.+)$/)?.[1];
+  if (name) try { mineModal(decodeURIComponent(name), true); } catch { /* a broken link: the title is fine as it is */ }
+}
+async function copyLink(hash: string, btn: HTMLElement) {
+  const url = `${location.origin}${location.pathname}#${hash}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    btn.textContent = "Link copied";
+  } catch {
+    prompt("Copy this link:", url); // the browser refused the clipboard
+  }
+}
+
+// ================= warps =================
+function brightestNear(cx: number, cy: number, r = 24) {
+  const stars = cosmos.areaStars(cx - r, cy - r, r * 2, r * 2);
+  stars.sort((a, b) => a.cls - b.cls || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+  return stars;
+}
+/** Where the game itself sends you: the brightest star nearby with a full sky of planets. Any star can still be reached by its coordinates. */
+function goodStop(cx: number, cy: number, r?: number): System | null {
+  for (const p of brightestNear(cx, cy, r)) {
+    const s = cosmos.systemAt(p.x, p.y);
+    if (s && s.planets.length >= 5) return s;
+  }
+  return null;
+}
+function randomTarget(): System {
+  for (let k = 0; k < 40; k++) {
+    const s = goodStop(Math.round((Math.random() * 2 - 1) * (COORD_MAX - 64)), Math.round((Math.random() * 2 - 1) * (COORD_MAX - 64)));
+    if (s) return s;
+  }
+  throw new Error("no stars found");
+}
+/** The first jump: Giaryy, a Sun-like star with eight planets. Many stars share the name; this is the one at these coordinates. */
+const HOME_STAR = [41213, 33836] as const;
+/** The next star: a short way on. */
+function randomNear(): System {
+  if (!sys) return randomTarget();
+  for (let k = 0; k < 40; k++) {
+    const a = Math.random() * Math.PI * 2, d = 200 + Math.random() * 4000;
+    const s = goodStop(Math.round(sys.x + Math.cos(a) * d), Math.round(sys.y + Math.sin(a) * d), 16);
+    if (s && spot(s) !== spot(sys)) return s;
+  }
+  return randomTarget();
+}
+function targetFromHash(): System | null {
+  const m = location.hash.match(/^#(-?\d+),(-?\d+)$/);
+  if (!m || Math.abs(+m[1]) > COORD_MAX || Math.abs(+m[2]) > COORD_MAX) return null;
+  return cosmos.systemAt(+m[1], +m[2]);
+}
+/** warp to another star: the Jump scene, then arrival */
+function warpTo(s: System) {
+  target = s;
+  claimState = {};
+  goTo(3, { force: true });
+}
+
+// ================= claim (Act 5) =================
+/** Do something that Stellar records, with the guest account of this browser, showing each step under the narration. */
+async function record(work: (c: Chain, say: (doing: string) => void) => Promise<void>) {
+  if (!sys || claimState.pending) return;
+  const mine = (claimState = { pending: "Calling Stellar" } as typeof claimState);
+  const say = (doing: string) => ((mine.pending = doing), rerenderSystem());
+  say(mine.pending!);
+  try {
+    await work(await chain(), say);
+  } catch (e) {
+    mine.error = friendly(e);
+  }
+  mine.pending = undefined;
+  void refreshDiscovery();
+}
+/** A guest account with test money in it, made on the first need. */
+async function account(c: Chain, say: (doing: string) => void) {
+  const key = guest();
+  if (!localStorage.getItem("yonder funded")) {
+    say("Making your Stellar account");
+    await c.fund(key.publicKey());
+    localStorage.setItem("yonder funded", "1");
+    updateWallet();
+  }
+  return key;
+}
+const claim = () => record(async (c, say) => {
+  const s = sys!, key = await account(c, say);
+  say("Writing your name on it");
+  const receipt = await c.claim(key, s), d = await c.discovery(s);
+  if (sys !== s || scene !== 4 || !d) return;
+  disco = d;
+  claimState = {};
+  beaconSound();
+  stage.flash = 1.5;
+  setTimeout(() => (stage.flash = 0), 2600);
+  void showLog({ layout: "left", bright: true, lines: [claimLine(s, d.ledger)], data: `<p class="log__text log__flag">Written to Stellar in ${receipt.seconds.toFixed(1)} seconds. ${out(c.link(receipt), "See it", "")}</p>`, actions: systemActions() })
+    .then((heard) => { if (heard && sys === s && !piloting && !exploring) void certificateModal(s, true); });
+});
+/** Stellar puts records to sleep that nobody renews, and lets anyone renew any of them: here, a star's beacon. */
+const relight = () => record(async (c, say) => {
+  const s = sys!, key = await account(c, say);
+  say("Relighting its beacon");
+  await c.relight(key, s);
+  const d = await c.discovery(s);
+  if (sys !== s) return;
+  disco = d;
+  beaconSound();
+  stage.flash = 0.8;
+  setTimeout(() => (stage.flash = 0), 1500);
+});
+
+// ================= wallet & dialogs =================
+const modal = $<HTMLDialogElement>("modal");
+function openModal(title: string, html: string) {
+  $("modalBody").innerHTML = `<div class="m-head"><h2>${esc(title)}</h2><button class="m-close" data-act="close">Close ✕</button></div>${html}`;
+  if (!modal.open) modal.showModal(), raiseCursor();
+}
+
+/** Have the contract work out this star from scratch, and set its answer beside the browser's. */
+async function proofModal(s: System) {
+  const here = rows(asTold(s));
+  openModal("Ask the chain", `<p>No star is stored anywhere. Your browser worked out ${esc(s.name)} from its coordinates, ${s.x}, ${s.y}. Now the contract on Stellar does the same.</p><div id="proof"></div>
+    <p class="note">Free, and no account needed. The call was star(${s.x}, ${s.y}) on ${out(about(CONTRACT), "this contract", "")}</p>`);
+  const el = $("proof"), t0 = performance.now(), key = (r?: Row) => JSON.stringify(r?.values);
+  const table = (there?: Row[]) => `<table class="proof"><thead><tr><td></td><th scope="col">Your browser</th><th scope="col">Stellar</th></tr></thead><tbody>${
+    here.map((r, i) => {
+      const t = there?.[i], same = key(t) === key(r);
+      return `<tr${there ? ` class="${same ? "same" : "differs"}" style="--i:${i}"` : ""}><th scope="row">${esc(r.label)}</th><td>${esc(r.text)}</td><td>${there ? `${esc(t?.text ?? "missing")}<span class="proof__mark">${same ? "✓" : "✗ differs"}</span>` : "…"}</td></tr>`;
+    }).join("")}</tbody></table>`;
+  el.innerHTML = `<p role="status"><span class="pending">Asking Stellar</span></p>${table()}`;
+  const showing = () => modal.open && el.isConnected; // closed, or another dialog opened, while the chain was answering
+  try {
+    const told = await (await chain()).star(s);
+    if (!showing()) return;
+    if (!told) throw new Refusal(1);
+    const theirs = rows(told), off = differences(here, theirs), all = here.flatMap((r) => r.values).length;
+    el.innerHTML = `<p class="proof__sum" role="status">${off ? `${off} of ${all} values differ.` : `All ${all} values match.`} <small>Answered in ${((performance.now() - t0) / 1000).toFixed(1)} s</small></p>${table(theirs)}`;
+  } catch (e) {
+    if (showing()) el.innerHTML = `<p class="form-err" role="status">${esc(friendly(e))}</p>`;
+  }
+}
+
+function updateWallet() {
+  $("walletBtn").textContent = myAddress() ? short(myAddress()) : "No wallet needed";
+}
+async function walletClick() {
+  const me = myAddress();
+  if (!me) return openModal("No wallet needed", `<p>Everything here is free to explore. When you claim your first star, this browser makes you a guest account on Stellar's test network and fills it with free test money.</p>
+    <p class="note">The account's key stays in this browser. Test money has no value, so there is nothing to lose. Never keep real money in it.</p>`);
+  openModal("Your guest account", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p>
+    <p class="note">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>`);
+  const say = (html: string) => modal.open && document.getElementById("mine") && ($("mine").innerHTML = html);
+  try {
+    const p: Pilot = await (await chain()).pilot(me);
+    say(p.stars ? `${count(p.stars, "star")} claimed, ${count(p.points, "point")}. Your latest is ${esc(cosmos.systemAt(p.home!.x, p.home!.y)!.name)}. <button class="log__link" data-act="warp" data-at="${spot(p.home!)}">Fly there</button>` : "You have not claimed a star yet.");
+  } catch (e) {
+    say(`<span class="err">${esc(friendly(e))}</span>`);
+  }
+}
+function howModal() {
+  openModal("How to play", `<p><b>Explore.</b> Scroll or press the down arrow to travel. At a star, fly the lander, visit its planets, or claim it: the first to claim a star is its discoverer for good.</p>
+    <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once.</p>
+    <p class="note">It all runs on ${NETWORK.name}, where money is free and has no value.</p>
+    <div class="log__actions"><a class="contact-button" href="#/organise">Host a star hunt</a><button class="log__link" data-act="joinhunt">Join a hunt</button></div>`);
+}
+function joinModal() {
+  openModal("Join a hunt", `<form><label class="f"><span>Hunt number</span><input class="f" name="id" inputmode="numeric" pattern="[0-9]{1,9}" required autocomplete="off"></label>
+    <p class="note">It is on the big screen, under the code. Scanning the code with your phone is quicker.</p><div class="log__actions"><button class="contact-button">Join</button></div></form>`);
+  modal.querySelector("form")!.addEventListener("submit", (e) => (e.preventDefault(), (location.hash = `#/play/${Number(new FormData(e.target as HTMLFormElement).get("id"))}`)));
+}
+
+function jumpModal() {
+  openModal("Jump to coordinates", `<form id="jumpForm"><div class="coords">
+      <label class="f"><span>X</span><input class="f" name="x" inputmode="numeric" required value="${sys?.x ?? 0}"></label>
+      <label class="f"><span>Y</span><input class="f" name="y" inputmode="numeric" required value="${sys?.y ?? 0}"></label></div>
+      <p class="note">From −1,000,000 to 1,000,000 on both axes.</p><p class="form-err" id="jumpErr"></p>
+      <div class="log__actions"><button class="contact-button">Engage</button></div></form>`);
+  $("jumpForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target as HTMLFormElement);
+    const x = Number(f.get("x")), y = Number(f.get("y"));
+    if (!Number.isInteger(x) || !Number.isInteger(y) || Math.abs(x) > COORD_MAX || Math.abs(y) > COORD_MAX)
+      return void ($("jumpErr").textContent = "Coordinates must be whole numbers between −1,000,000 and 1,000,000.");
+    const s = cosmos.systemAt(x, y);
+    if (!s) {
+      const n = brightestNear(x, y, 8)[0];
+      $("jumpErr").innerHTML = `There is no star at ${x}, ${y}. Only empty space.` + (n ? ` <button class="opening__link" id="nearBtn">Nearest bright star: ${n.x}, ${n.y}</button>` : "");
+      $("nearBtn")?.addEventListener("click", () => (modal.close(), warpTo(cosmos.systemAt(n!.x, n!.y)!)));
+      return;
+    }
+    modal.close();
+    warpTo(s);
+  });
+}
+
+/** "Find your star": a name always leads to the same star. `shared`: opened from a friend's link. */
+function mineModal(typed = "", shared = false) {
+  const name = tidyName(typed);
+  let s: System | null = null;
+  for (let turn = 0; name && !s && turn < 40; turn++) s = goodStop(...cellOf(name, turn));
+  openModal("Find your star", `${s ? `<div class="mine"><p><bdi>${esc(name)}</bdi>${shared ? "’s star is" : ", your star is"}</p>
+      <p class="mine__star" style="--star:${s.star.color}">${esc(s.name)}</p><p class="note">${esc(s.star.spectral)} ${esc(s.star.kind)} · ${count(s.planets.length, "planet")} · ${s.x}, ${s.y}</p>${zoneMap(s)}</div>
+      <div class="log__actions"><button class="contact-button" data-act="warp" data-at="${s.x},${s.y}">Fly there</button><span class="log__links"><button class="log__link" data-act="copymine" data-at="${esc(name)}">Copy a link for a friend</button></span></div>`
+    : `<p>There are 640 billion stars out there. Your name leads to one of them.</p>`}
+    <form class="mine__form"><label class="f"><span>${shared ? "Now find yours" : s ? "Try another name" : "Your name"}</span><input class="f" name="n" required maxlength="40" autocomplete="off" spellcheck="false"></label><button class="${s ? "log__link" : "contact-button"}">Find my star</button></form>
+    <p class="note">The same name always leads to the same star. It belongs to nobody until it is claimed on the chain. Your name is not sent anywhere: it is only in the link, if you copy it.</p>`);
+  modal.querySelector<HTMLElement>(s ? "[data-act=warp]" : "input")!.focus();
+  if (scene === 0 && s) (target = s), showTarget(); // and the journey goes there, as from a postcard
+  modal.querySelector("form")!.addEventListener("submit", (e) => (e.preventDefault(), tick(), mineModal(String(new FormData(e.target as HTMLFormElement).get("n")))));
+}
+
+// ================= HUD =================
+function tickSim() {
+  const now = performance.now();
+  const dt = now - lastT;
+  lastT = now;
+  if (speed === 1) simH += (clock.now() - simH) * Math.min(1, dt / 400); // follow the chain, no jumps
+  else simH += (dt / LEDGER_MS) * speed;
+  $("blockNum").textContent = clock.ledger ? fmt(Math.floor(simH)) : "—";
+  document.querySelectorAll(".live-block").forEach((e) => (e.textContent = $("blockNum").textContent));
+  requestAnimationFrame(tickSim);
+}
+function updateNet() {
+  $("netName").textContent = clock.online ? NETWORK.name : "offline";
+  $("netName").classList.toggle("live", clock.online);
+  $("blockWrap").hidden = !clock.online; // no "Ledger —" while offline
+  $("olChainCell").classList.toggle("off", !clock.online);
+  $("olChain").innerHTML = clock.online ? `Ledger <span class="live-block">${$("blockNum").textContent}</span>` : "Offline";
+  $("olChainSub").textContent = clock.online ? "one ledger, one planet day" : "Exploring still works";
+}
+
+/** keep: remember it for the next visit, as when the player chose it. */
+function setSound(on: boolean, keep = true) {
+  setMuted(!on, keep);
+  if (!on) hush();
+  $("soundBtn").setAttribute("aria-pressed", String(on));
+}
+function setCC(on: boolean) {
+  log.style.visibility = on ? "" : "hidden";
+  $("ccBtn").setAttribute("aria-pressed", String(on));
+}
+
+// ================= cursor, parallax =================
+/** An open dialog sits in the browser's top layer, over any z-index: the cursor joins it there as a popover, put back on top each time. */
+function raiseCursor() {
+  const c = $("cursor");
+  if (!c.popover || !c.showPopover) return;
+  if (c.matches(":popover-open")) c.hidePopover();
+  c.showPopover();
+}
+function bindCursor() {
+  if (!matchMedia("(pointer: fine)").matches || reducedMotion) return;
+  document.documentElement.classList.add("has-cursor");
+  const c = $("cursor");
+  c.popover = "manual";
+  raiseCursor();
+  let x = -100, y = -100, cx = x, cy = y;
+  addEventListener("pointermove", (e) => {
+    x = e.clientX;
+    y = e.clientY;
+    c.classList.add("cursor--on");
+    c.classList.toggle("cursor--hover", !!(e.target as HTMLElement).closest("a, button, input, label, .plabel"));
+    // the log leans with the pointer
+    const mx = x / innerWidth - 0.5, my = y / innerHeight - 0.5;
+    log.style.setProperty("--par-x", `${mx * 10}px`);
+    log.style.setProperty("--par-y", `${my * 8}px`);
+  });
+  document.addEventListener("pointerleave", () => c.classList.remove("cursor--on"));
+  const loop = () => {
+    cx += (x - cx) * 0.35;
+    cy += (y - cy) * 0.35;
+    c.style.transform = `translate(${cx}px, ${cy}px)`;
+    requestAnimationFrame(loop);
+  };
+  loop();
+}
+
+// ================= input =================
+function onAct(act: string, at?: string, el?: HTMLElement) {
+  tick();
+  if (act === "claim") return void claim();
+  if (act === "relight") return void relight();
+  if (act === "joinhunt") return joinModal();
+  if (act === "certificate") return certificateModal(sys!);
+  if (act === "savecert") return saveCertificate(at!, el!);
+  if (act === "copycert") return copyLink(`cert=${at}`, el!);
+  if (act === "mine") return mineModal();
+  if (act === "copymine") return copyLink(`name=${encodeURIComponent(at!)}`, el!);
+  if (act === "warp") return modal.close(), warpTo((at && cosmos.systemAt(...(at.split(",").map(Number) as [number, number]))) || randomNear());
+  if (act === "jump") return jumpModal();
+  if (act === "system") return goTo(4);
+  if (act === "planets") return goTo(5);
+  if (act === "prove") return proofModal(sys!);
+  if (act === "explore") return setExplore(true);
+  if (act === "pilot") {
+    if (exploring) setExplore(false, false);
+    return setPilot(true);
+  }
+  if (act === "record") return sys && openModal("Star record", dossierHTML(sys));
+  if (act === "close") return modal.close();
+}
+
+/** What every page has: sound and the way home. */
+function bind() {
+  // browsers allow sound only after a click or key press (Esc and Shift don't count); later calls do nothing
+  for (const t of ["click", "keydown"]) addEventListener(t, () => navigator.userActivation?.hasBeenActive !== false && initAudio());
+  $("soundBtn").onclick = () => setSound(isMuted());
+  $("brand").onclick = (e) => (e.preventDefault(), home());
+}
+function bindJourney() {
+  $("beginBtn").onclick = begin;
+  addEventListener("click", () => void readTitle()); // anywhere on the title: sound is allowed from here on
+  $("skipBtn").onclick = () => goTo(4, { force: true });
+  $("ccBtn").onclick = () => setCC($("ccBtn").getAttribute("aria-pressed") !== "true");
+  $("walletBtn").onclick = walletClick;
+  $("cue").onclick = () => (scene === LAST ? goTo(1) : next());
+  $<HTMLAnchorElement>("chainLink").href = about(CONTRACT);
+  $("guideLink").onclick = howModal;
+
+  document.body.addEventListener("click", (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>("[data-act],[data-planet],[data-speed],[data-step],[data-layer]");
+    if (!t) return;
+    if (scene === 3 && busy) return; // mid-jump: leaving would strand the warp tunnel and its flash (Skip hides for the same reason)
+    if (t.dataset.step) return void (t.getAttribute("aria-disabled") !== "true" && goTo(+t.dataset.step, { force: +t.dataset.step !== scene }));
+    if (t.dataset.planet) return void pickPlanet(+t.dataset.planet);
+    if (t.dataset.layer) {
+      const on = t.getAttribute("aria-pressed") !== "true";
+      t.setAttribute("aria-pressed", String(on));
+      return stage.setLayer(t.dataset.layer as "orbits" | "zone" | "labels", on);
+    }
+    if (t.dataset.speed) {
+      speed = +t.dataset.speed;
+      tick();
+      document.querySelectorAll("[data-speed]").forEach((o) => o.setAttribute("aria-pressed", String(o === t)));
+      return;
+    }
+    if (t.dataset.act) return void onAct(t.dataset.act, t.dataset.at, t);
+  });
+
+  // one wheel gesture, swipe or arrow key = one scene
+  // A gesture ends only after 250 ms without wheel events, so trackpad momentum can't fire a second scene.
+  let wheelAcc = 0, armed = true, quiet = 0;
+  addEventListener("wheel", (e) => {
+    if (exploring || piloting || modal.open || (e.target as HTMLElement).closest(".log__data")) return; // exploring: the wheel zooms
+    stage?.nudge(e.deltaY); // every scroll moves the scene, even mid-transition
+    if (scene === 0) return;
+    clearTimeout(quiet);
+    quiet = window.setTimeout(() => { armed = true; wheelAcc = 0; }, 250);
+    if (!armed) return;
+    if (busy) return void (armed = false); // scrolling during a transition is spent, not queued
+    wheelAcc += e.deltaY;
+    if (Math.abs(wheelAcc) > 40) {
+      wheelAcc > 0 ? next() : prev();
+      armed = false;
+    }
+  }, { passive: true });
+  let ty = 0;
+  let tl = 0;
+  addEventListener("touchstart", (e) => (ty = tl = e.touches[0].clientY), { passive: true });
+  addEventListener("touchmove", (e) => {
+    if (exploring || piloting || modal.open || e.touches.length > 1) return;
+    const y = e.touches[0].clientY;
+    stage?.nudge((tl - y) * 2);
+    tl = y;
+  }, { passive: true });
+  addEventListener("touchend", (e) => {
+    if (exploring || piloting || modal.open || scene === 0 || (e.target as HTMLElement).closest(".log__data, .log__actions")) return;
+    const dy = ty - e.changedTouches[0].clientY;
+    if (Math.abs(dy) > 60) dy > 0 ? next() : prev();
+  }, { passive: true });
+
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).matches("input, textarea")) return; // a browser shortcut, or typing
+    if (e.key === "m" || e.key === "M") return setSound(isMuted());
+    if (modal.open) return;
+    if (piloting) return void (e.key === "Escape" && setPilot(false)); // other keys fly the lander
+    if (exploring) return void (e.key === "Escape" && setExplore(false)); // other keys fly the camera
+    if (scene === 0) {
+      if (e.key === "Escape") return void goTo(4, { force: true });
+      if ((e.target as HTMLElement).closest("button:not(#beginBtn), a")) return; // the key presses that one
+      if (e.key === "Enter" || e.key === " ") return e.preventDefault(), void (e.repeat || begin());
+      return;
+    }
+    if (scene === 4 && FLY_START.has(e.code)) return e.preventDefault(), void flyFromArrival(e.code);
+    if (e.key === "Escape") return void (hush(), scene < 3 ? goTo(4, { force: true }) : scene === 5 ? goTo(4) : undefined);
+    if (["ArrowDown", "PageDown", " "].includes(e.key) && !(e.target as HTMLElement).matches("button, a")) return e.preventDefault(), void next();
+    if (["ArrowUp", "PageUp"].includes(e.key)) return e.preventDefault(), void prev();
+  });
+
+  stage.record = () => (narrow() ? 0 : 348);
+  stage.onPick = (i) => (piloting ? undefined : exploring ? visit(i) : pickPlanet(i));
+  $("shipHint").onclick = () => flyFromArrival();
+  $("pilotExit").onclick = () => setPilot(false);
+  stage.onLand = showLanding;
+  stage.onShot = (i, n) => shipThen(planetLines(sys!, sys!.planets[i]).slice(n - 1, n)); // the planet speaks each part as it is shown
+  stage.onLeave = card;
+  stage.onDock = () => card("Docked", `Ring station · ${sys!.name}`);
+  $("exploreExit").onclick = () => setExplore(false);
+  addEventListener("resize", () => {
+    if (scene !== 4 || !sys || busy || piloting || exploring) return syncPanel();
+    narrow() ? hideDossier() : showDossier(sys);
+    rerenderSystem(); // the "Star record" link comes and goes with the record
+  });
+  setInterval(() => {
+    const el = document.getElementById("pAngle");
+    if (el && focus >= 0 && scene === 5) el.textContent = `${stage.planetDeg(focus).toFixed(1)}° in ledger ${fmt(Math.floor(simH))}`;
+  }, 250);
+}
+
+// ================= boot =================
+/** Back to the title, from anywhere. */
+const home = () => (history.replaceState(null, "", location.pathname + location.search), location.reload());
+
+const HUNT = /^#\/(play|organise|run|screen)(?:\/(\d{1,9}))?$/;
+/** A hunt's pages take the stage instead of the journey. */
+async function hunt(page: string, id: number) {
+  document.body.classList.add("hunting", `hunting--${page}`);
+  if (page === "play" && localStorage.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
+  const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen) };
+  const root = $("hunt");
+  try {
+    const [show, c] = await Promise.all([pages[page as keyof typeof pages](), openChain(cosmos)]);
+    if (c.rehearsal) document.body.classList.add("rehearsing");
+    await show(root, new Helm(stage, c.chain, cosmos), id);
+  } catch (e) {
+    $("opening").classList.add("opening--ready", "opening--gone");
+    root.innerHTML = `<div class="sheet"><p class="err" role="alert">${esc(friendly(e))}</p><div class="row"><button class="contact-button" id="again">Try again</button><button class="log__link" id="leave">Yonder</button></div></div>`;
+    $("again").onclick = () => location.reload();
+    $("leave").onclick = home;
+  }
+}
+
+async function boot() {
+  const route = location.hash.match(HUNT);
+  if (route) document.body.classList.add("hunting");
+  // between the journey and a hunt, or from one hunt to another, start afresh: only links within the journey open in place
+  addEventListener("hashchange", () => (route || HUNT.test(location.hash) ? location.reload() : linked()));
+  bindCursor();
+  void document.fonts.load("500 16px Jost"); // painted on the cockpit's panels, which can't wait for it
+  setSound(!isMuted(), false);
+  const status = $("status");
+
+  const scenePromise = import("./scene.ts");
+  cosmos = await openGalaxy();
+  status.textContent = "Tuning to Stellar";
+  await Promise.race([clock.start(), sleep(2500)]);
+  simH = clock.now();
+  clock.onSync(updateNet);
+  updateNet();
+  status.textContent = "Igniting stars";
+  const { Stage } = await scenePromise;
+  stage = new Stage($<HTMLCanvasElement>("stage"), cosmos, $("labels"), $("pilots"));
+  if (import.meta.env.DEV) (window as any).__stage = stage; // dev-only: lets the browser checks freeze a pose
+  stage.height = () => simH;
+  target = targetFromHash() ?? cosmos.systemAt(...HOME_STAR)!;
+  stage.showHorizon(target.star.color);
+  bind();
+  tickSim();
+  if (route) return hunt(route[1], Number(route[2]));
+
+  buildJourney();
+  bindJourney();
+  showTarget();
+  $("olRoll").onclick = () => (tick(), (target = randomTarget()), showTarget());
+  void latestDiscovery();
+  updateWallet();
+  updateJourney();
+  $("opening").classList.add("opening--ready");
+  $("beginBtn").removeAttribute("data-gone");
+  $("beginBtn").focus({ preventScroll: true });
+  linked();
+  setTimeout(readTitle, 1600); // as the letters settle
+}
+
+boot().catch((e) => {
+  console.error(e);
+  $("status").textContent = "The ship failed to start. Please reload.";
+});

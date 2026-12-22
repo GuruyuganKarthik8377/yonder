@@ -4,7 +4,7 @@
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { answer } from "yonder-kit/hunt";
 import { Refusal, spot } from "./chain.ts";
-import type { Chain, Hunter, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import type { Chain, Discovery, Hunter, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 
 interface Saved {
   hunts: (Omit<Snapshot, "hunt"> & { hunt: Omit<Snapshot["hunt"], "lock" | "prize"> & { lock: number[]; prize: string } })[];
@@ -53,6 +53,20 @@ export class Rehearsal implements Chain {
     return new Set(stars.map(spot).filter((s) => claims[s]));
   }
 
+  async discovery(star: Place): Promise<Discovery | null> {
+    const pilot = this.#load().claims[spot(star)];
+    return pilot ? { pilot, ledger: 0, points: 0, beacon: null } : null;
+  }
+  async pilot(address: string): Promise<Pilot> {
+    const p = this.#load().pilots[address];
+    return p ? { ...p, points: 0 } : { stars: 0, points: 0, home: null };
+  }
+  async news() {
+    return Object.entries(this.#load().claims).map(([at, pilot]) => ({ pilot, points: 0, ledger: 0, x: Number(at.split(",")[0]), y: Number(at.split(",")[1]) })).reverse();
+  }
+  star = async () => null;
+  relight = () => this.#change(() => undefined);
+  about = () => "";
   certificate = async () => null;
   fund = async () => new Promise<void>((r) => setTimeout(r, this.#delay));
   link = () => "";

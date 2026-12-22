@@ -1,6 +1,8 @@
 // The site's view of the chain. stellar.ts is the real thing; rehearsal.ts is a
 // stand-in with the same rules, for trying the screens without a network.
 import type { Keypair } from "@stellar/stellar-sdk";
+import type { Beacon } from "yonder-kit/beacon";
+import type { Told } from "./proof.ts";
 
 export interface Place {
   x: number;
@@ -49,6 +51,28 @@ export interface Snapshot {
   revealed: Place | null;
 }
 
+/** Who discovered a star, and how long its record has left on Stellar. */
+export interface Discovery {
+  pilot: string;
+  ledger: number;
+  points: number;
+  beacon: Beacon | null;
+}
+
+export interface Pilot {
+  stars: number;
+  points: number;
+  /** The latest star they claimed. */
+  home: Place | null;
+}
+
+/** A claim, as Stellar announced it. */
+export interface News extends Place {
+  pilot: string;
+  points: number;
+  ledger: number;
+}
+
 /** A finished transaction. */
 export interface Receipt {
   hash: string;
@@ -61,6 +85,14 @@ export interface Chain {
   snapshot(hunt: number): Promise<Snapshot | null>;
   /** Which of these stars are claimed, as "x,y". At most 200. */
   claimed(stars: Place[]): Promise<Set<string>>;
+  /** Who discovered a star; null while nobody has. */
+  discovery(star: Place): Promise<Discovery | null>;
+  pilot(address: string): Promise<Pilot>;
+  /** Claims Stellar has announced in the last few days, newest first. It forgets
+   *  announcements after a week, but never the claims themselves. */
+  news(days: number): Promise<News[]>;
+  /** Has the contract work out a star from its coordinates alone. */
+  star(star: Place): Promise<Told | null>;
   /** The certificate for a claimed star, as a picture's address, or null. */
   certificate(star: Place): Promise<string | null>;
   /** Makes an account and fills it with test money. */
@@ -68,12 +100,16 @@ export interface Chain {
   createHunt(organiser: Keypair, rules: Rules): Promise<Receipt & { id: number }>;
   join(player: Keypair, hunt: number, nickname: string): Promise<Receipt>;
   claim(pilot: Keypair, star: Place): Promise<Receipt>;
+  /** Gives a star's record its full life on Stellar again. Anyone may. */
+  relight(payer: Keypair, star: Place): Promise<Receipt>;
   solve(player: Keypair, hunt: number, signature: Uint8Array): Promise<Receipt & { place: number }>;
   hint(organiser: Keypair, hunt: number, text: string): Promise<Receipt>;
   reveal(organiser: Keypair, hunt: number, star: Place): Promise<Receipt>;
   refund(caller: Keypair, hunt: number): Promise<Receipt>;
   /** A page about a transaction, or "" in a rehearsal. */
   link(receipt: Receipt): string;
+  /** A page about an account or the contract, or "" in a rehearsal. */
+  about(address: string): string;
 }
 
 /** What the contract refuses, by its error number, in words for a player. */
