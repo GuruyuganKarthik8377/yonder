@@ -140,7 +140,6 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .contact-button:focus-visible { outline: 1px solid var(--text); outline-offset: 3px; }
 .contact-button[disabled] { opacity: 0.5; pointer-events: none; }
 .contact-button--corner { padding: 0.72em 1em; }
-.contact-button--large { font-size: 16px; }
 @media (min-width: 769px) { .contact-button--corner { font-size: 16px; } }
 
 /* ---------- header ---------- */
@@ -186,8 +185,6 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .journey__step[aria-disabled="true"] { cursor: default; }
 .journey__step[aria-disabled="true"]::before { opacity: 0.1; width: 5px; height: 5px; box-shadow: none; }
 .journey__label { margin: 6px 0 0; color: var(--j); font: 400 11px/1 var(--para); letter-spacing: 0.3em; text-indent: 0.3em; text-align: center; text-transform: uppercase; text-shadow: 0 0 6px rgba(0, 0, 0, 0.45); white-space: nowrap; }
-
-.preview-note { pointer-events: auto; cursor: help; }
 
 /* ---------- scroll cue ---------- */
 .scroll-cue { position: fixed; left: 50%; bottom: 13px; z-index: 5; width: 44px; margin-left: -22px; color: #e9e6e2; opacity: 0.9; transition: opacity 0.35s; }
@@ -258,8 +255,6 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .pending { display: inline-flex; gap: 0.8em; align-items: center; text-transform: uppercase; letter-spacing: 0.24em; font-size: 0.85em; }
 .pending::before { content: ""; width: 0.9em; height: 0.9em; border: 1px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.hab-word { color: var(--hab); }
-
 /* planet labels in the 3D view */
 #labels { position: fixed; inset: 0; z-index: 3; pointer-events: none; transition: opacity 0.8s ease; }
 body[data-scene="5"]:not(.exploring) #labels { opacity: 0; }
@@ -293,8 +288,6 @@ label.f span { display: block; font-size: 0.6em; letter-spacing: 0.3em; text-tra
 select.f option { background: #0b0d12; }
 .coords { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2em; }
 .form-err { color: var(--accent); min-height: 1.4em; font-size: 0.8em; }
-.section-k { display: block; font-size: 0.6em; letter-spacing: 0.3em; text-transform: uppercase; opacity: 0.7; margin: 0 0 0.6em; }
-
 /* "Find your star" */
 .mine { text-align: center; }
 .mine .zonemap { margin: 0.4em 0 1.6em; pointer-events: none; }

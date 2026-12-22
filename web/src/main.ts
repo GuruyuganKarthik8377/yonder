@@ -993,7 +993,7 @@ function mineModal(typed = "", shared = false) {
     <form class="mine__form"><label class="f"><span>${shared ? "Now find yours" : s ? "Try another name" : "Your name"}</span><input class="f" name="n" required maxlength="40" autocomplete="off" spellcheck="false"></label><button class="${s ? "log__link" : "contact-button"}">Find my star</button></form>
     <p class="note">The same name always leads to the same star. It belongs to nobody until it is claimed on the chain. Your name is not sent anywhere: it is only in the link, if you copy it.</p>`);
   modal.querySelector<HTMLElement>(s ? "[data-act=warp]" : "input")!.focus();
-  if (scene === 0 && s) (target = s), showTarget(); // and the journey goes there, as from a postcard
+  if (scene === 0 && s) (target = s), showTarget(); // and the journey goes there
   modal.querySelector("form")!.addEventListener("submit", (e) => (e.preventDefault(), tick(), mineModal(String(new FormData(e.target as HTMLFormElement).get("n")))));
 }
 
