@@ -1,0 +1,6 @@
+[package]
+name = "cosmos"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The Yonder universe: every star system is a pure function of its coordinates."

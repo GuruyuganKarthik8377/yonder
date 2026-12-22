@@ -1,0 +1,6 @@
+/target
+.DS_Store
+# never commit keys
+*.key
+*.secret
+.env*
