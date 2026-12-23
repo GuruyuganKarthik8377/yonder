@@ -1106,6 +1106,7 @@ function bringModal(code = "") {
 function howModal() {
   openModal("How to play", `<p><b>Explore.</b> Scroll or press the down arrow to travel. At a star, fly the lander, visit its planets, or claim it: the first to claim a star is its discoverer for good.</p>
     <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once, and the stars everyone claims stay on the <a class="log__link" href="#/events">map of events</a>.</p>
+    <p><b>Meet.</b> In a hunt, two people can join their stars: one shows a code, the other scans it, and both sign. The lines show who met whom.</p>
     <p><b>Come back.</b> Every day one star is hidden for the whole world to find, in six jumps. <a class="log__link" href="#/daily">Play the Daily Star</a></p>
     <p><b>Look up.</b> Every shooting star is a real transaction on Stellar, seconds old. A long golden one is somebody claiming a star in Yonder.</p>
     <p><b>Catch an alignment.</b> Planets move one day with every ledger. Claim a star as three or more of its planets line up, and its certificate is marked for good.</p>
@@ -1379,7 +1380,7 @@ const home = () => (history.replaceState(null, "", location.pathname + location.
 
 const HUNT = /^#\/(?:(play|organise|run|screen|daily|report|events)(?:\/(\d{1,9}))?|(sky)(?:\/(G[A-Z2-7]{55}))?)\/?$/;
 /** A hunt's pages take the stage instead of the journey. */
-async function hunt(page: string, id: number | string) {
+async function hunt(page: string, id: number | string, scanned = "") {
   document.body.classList.add("hunting", `hunting--${page}`);
   if (page === "play" && store.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
   const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily), sky: () => import("./sky.ts").then((m) => m.sky), report: () => import("./report.ts").then((m) => m.report), events: () => import("./events.ts").then((m) => m.events) };
@@ -1388,7 +1389,7 @@ async function hunt(page: string, id: number | string) {
   try {
     const [show, c] = await Promise.all([pages[page as keyof typeof pages](), openChain(cosmos)]);
     if (c.rehearsal) document.body.classList.add("rehearsing");
-    await show(root, new Helm(stage, c.chain, cosmos), id as never);
+    await show(root, new Helm(stage, c.chain, cosmos), id as never, scanned);
   } catch (e) {
     $("opening").classList.add("opening--ready", "opening--gone");
     root.innerHTML = `<div class="sheet"><p class="err" role="alert">${esc(friendly(e))}</p><div class="row"><button class="contact-button" id="again">Try again</button><button class="log__link" id="leave">Yonder</button></div></div>`;
@@ -1405,10 +1406,13 @@ async function boot() {
   // a hunt's page without the hunt's number gives way to the one that leads to it
   const bare = location.hash.match(/^#\/(play|run|screen|report)\/?$/)?.[1];
   if (bare) history.replaceState(null, "", bare === "play" ? location.pathname + location.search : bare === "run" ? "#/organise" : "#/events");
+  // someone's code opens the hunt with them waiting in it, and is not left in the address bar: it works once
+  const scanned = location.hash.match(/^#\/meet\/(\d{1,9})\/([\w-]{144})$/);
+  if (scanned) history.replaceState(null, "", `#/play/${scanned[1]}`);
   const found = location.hash.match(HUNT), route = found && ([found[0], found[1] ?? found[3], found[2] ?? found[4]] as const);
   if (route) document.body.classList.add("hunting");
   // between the journey and a hunt, or from one hunt to another, start afresh: only links within the journey open in place
-  addEventListener("hashchange", () => (route || HUNT.test(location.hash) || location.hash.startsWith("#/carry/") ? location.reload() : linked(true)));
+  addEventListener("hashchange", () => (route || HUNT.test(location.hash) || /^#\/(carry|meet)\//.test(location.hash) ? location.reload() : linked(true)));
   bindCursor();
   void document.fonts.load("500 16px Jost"); // painted on the cockpit's panels, which can't wait for it
   setSound(!isMuted(), false);
@@ -1439,7 +1443,7 @@ async function boot() {
   setInterval(tickAlignment, 500);
   const today = dayAt(now());
   if (route?.[1] === "sky") return hunt("sky", route[2] ?? "");
-  if (route) return hunt(route[1], route[1] === "daily" ? Math.min(Number(route[2]) || today, today) : Number(route[2]));
+  if (route) return hunt(route[1], route[1] === "daily" ? Math.min(Number(route[2]) || today, today) : Number(route[2]), scanned?.[2]);
 
   buildJourney();
   bindJourney();

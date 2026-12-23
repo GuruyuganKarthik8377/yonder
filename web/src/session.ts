@@ -65,7 +65,7 @@ export const ruledOut = (contract: string, hunt: number) => new Set(read<string[
 export const ruleOut = (contract: string, hunt: number, spots: Set<string>) => write(`yonder ${as} ruled out ${contract} ${hunt}`, [...spots]);
 
 /** What a guest did in a hunt, for the lesson afterwards. */
-export type Trail = { join?: Receipt; settle?: Receipt; solve?: Receipt };
+export type Trail = { join?: Receipt; settle?: Receipt; meet?: Receipt; solve?: Receipt };
 export const trail = (contract: string, hunt: number) => read<Trail>(`yonder ${as} trail ${contract} ${hunt}`) ?? {};
 export const keepStep = (contract: string, hunt: number, step: keyof Trail, { hash, seconds, fee }: Receipt) =>
   write(`yonder ${as} trail ${contract} ${hunt}`, { ...trail(contract, hunt), [step]: { hash, seconds, fee } });

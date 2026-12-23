@@ -1,10 +1,11 @@
 // The real chain: reads records straight from Stellar's ledger, and sends
 // transactions signed in this browser.
-import { Account, Address, Asset, BASE_FEE, Contract, nativeToScVal, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, Asset, BASE_FEE, Contract, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { Keypair, Transaction } from "@stellar/stellar-sdk";
 import { beaconAt, claimKey, LEDGERS_PER_DAY, readBeacons, recordKey, relight } from "yonder-kit/beacon";
 import { certificateId, starOf } from "yonder-kit/galaxy";
-import { Refusal, spot } from "./chain.ts";
+import { approval, invite, inviter, meetCall, permits } from "yonder-kit/meet";
+import { OLD_CODE, Refusal, spot, USED_CODE } from "./chain.ts";
 import type { Chain, Claimed, Discovery, Gathering, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 import { now } from "./clock.ts";
 import type { NETWORK } from "./config.ts";
@@ -74,6 +75,7 @@ export class Stellar implements Chain {
     return records.map((p) => p && {
       address: p.address, nickname: p.nickname, joinedAt: Number(p.joined_at), place: p.place, solvedAt: Number(p.solved_at),
       home: p.home == null ? null : starOf(BigInt(p.home)), settledAt: Number(p.settled_at),
+      met: p.met.map((star: bigint) => starOf(BigInt(star))),
     });
   }
 
@@ -153,7 +155,7 @@ export class Stellar implements Chain {
    *  no account: the call is only simulated. */
   async #ask<T>(method: string, ...args: xdr.ScVal[]): Promise<T | null> {
     const nobody = new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0");
-    const result = await this.#server.simulateTransaction(this.#build(nobody, method, ...args));
+    const result = await this.#server.simulateTransaction(this.#build(nobody, this.#call(method, ...args)));
     return rpc.Api.isSimulationSuccess(result) ? plainNumbers(scValToNative(result.result!.retval)) : null;
   }
 
@@ -214,6 +216,24 @@ export class Stellar implements Chain {
     }
   }
 
+  async invite(player: Keypair, hunt: number): Promise<string> {
+    const { sequence } = await this.#server.getLatestLedger();
+    return invite(player, this.contract, hunt, sequence, this.#net.passphrase);
+  }
+
+  /** The code is the other person's signature. The sender's own comes with the transaction. */
+  async meet(player: Keypair, hunt: number, code: string): Promise<Receipt> {
+    const call = meetCall(this.contract, u32(hunt), who(inviter(code)), who(player.publicKey()));
+    const own = new xdr.SorobanAuthorizationEntry({ credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation: permits(call) });
+    const both = Operation.invokeHostFunction({ func: xdr.HostFunction.hostFunctionTypeInvokeContract(call), auth: [own, approval(code, this.contract, hunt)] });
+    try {
+      return await this.#sendCall(player, both);
+    } catch (e) {
+      const why = String((e as Error)?.message ?? e);
+      throw /Error\(Auth, ExistingValue\)/.test(why) ? new Refusal(0, USED_CODE) : /Error\(Auth,/.test(why) ? new Refusal(0, OLD_CODE) : e;
+    }
+  }
+
   async solve(player: Keypair, hunt: number, signature: Uint8Array) {
     const { value, ...receipt } = await this.#send(player, "solve", u32(hunt), who(player.publicKey()), bytes(signature));
     return { ...receipt, place: value as number };
@@ -232,9 +252,11 @@ export class Stellar implements Chain {
   about = (address: string) => `${this.#net.explorer}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
   link = (receipt: Receipt) => `${this.#net.explorer}/tx/${receipt.hash}`;
 
-  #build(source: Account, method: string, ...args: xdr.ScVal[]) {
+  #call = (method: string, ...args: xdr.ScVal[]) => new Contract(this.contract).call(method, ...args);
+
+  #build(source: Account, call: xdr.Operation) {
     return new TransactionBuilder(source, { fee: String(Number(BASE_FEE) * 100), networkPassphrase: this.#net.passphrase })
-      .addOperation(new Contract(this.contract).call(method, ...args))
+      .addOperation(call)
       .setTimebounds(0, Math.floor(now()) + GOOD_FOR)
       .build();
   }
@@ -282,10 +304,10 @@ export class Stellar implements Chain {
   /** Has a call done, and gives its answer. In a crowd, another call can change
    *  something between preparing and landing; then Stellar drops this one whole,
    *  so it is safe to prepare it afresh and try again. */
-  async #send(signer: Keypair, method: string, ...args: xdr.ScVal[]): Promise<Receipt & { value: unknown }> {
+  async #sendCall(signer: Keypair, call: xdr.Operation): Promise<Receipt & { value: unknown }> {
     const start = performance.now();
     for (let left = TRIES; ; left--) {
-      const draft = this.#build(await this.#payer(signer.publicKey()), method, ...args);
+      const draft = this.#build(await this.#payer(signer.publicKey()), call);
       const ready = await this.#prepare(draft);
       ready.sign(signer);
       const done = await this.#deliver(ready);
@@ -295,6 +317,7 @@ export class Stellar implements Chain {
       await pause(500 + Math.random() * 2500);
     }
   }
+  #send = (signer: Keypair, method: string, ...args: xdr.ScVal[]) => this.#sendCall(signer, this.#call(method, ...args));
 }
 
 const hashOf = (call: Transaction) => Array.from(call.hash(), (b) => b.toString(16).padStart(2, "0")).join("");

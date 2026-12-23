@@ -9,6 +9,7 @@ import { REACH } from "yonder-kit/clue";
 import type { StarPoint, System } from "yonder-kit/galaxy";
 import type { Place } from "./chain.ts";
 import { spot } from "./chain.ts";
+import type { Line } from "./crew.ts";
 import type { Patch } from "./live.ts";
 
 const VERTEX = `
@@ -40,6 +41,54 @@ export interface Tag {
   el: HTMLElement;
 }
 
+/** Glowing lines between stars, each growing from its first star to its second. */
+class Threads {
+  #group: THREE.Group;
+  #look: Record<string, unknown>;
+  #lines: LineSegments2 | null = null;
+  #ends: [THREE.Vector3, THREE.Vector3][] = [];
+  #keys: string[] = [];
+  /** How many are drawn, with a fraction for the one that is growing. */
+  #drawn = 0;
+  #pace = 1;
+
+  constructor(group: THREE.Group, look: Record<string, unknown>) {
+    this.#group = group;
+    this.#look = look;
+  }
+
+  /** Those already there stay as they are, and only new ones grow. */
+  set(lines: { key: string; ends: [THREE.Vector3, THREE.Vector3] }[]) {
+    const there = this.#keys.slice(0, Math.floor(this.#drawn)), wanted = new Map(lines.map((l) => [l.key, l]));
+    const old = there.filter((k) => wanted.has(k)), kept = new Set(old), order = [...old.map((k) => wanted.get(k)!), ...[...wanted.values()].filter((l) => !kept.has(l.key))];
+    if (order.length === this.#keys.length && order.every((l, i) => l.key === this.#keys[i])) return;
+    if (this.#lines) this.#group.remove(this.#lines), this.#lines.geometry.dispose();
+    this.#lines = null;
+    this.#keys = order.map((l) => l.key);
+    this.#ends = order.map((l) => l.ends);
+    this.#drawn = old.length;
+    this.#pace = Math.max(0.9, (order.length - old.length) / 4); // one takes a second, and a whole constellation four
+    if (!order.length) return;
+    const g = new LineSegmentsGeometry().setPositions(this.#ends.flatMap(([a, b]) => [...a.toArray(), ...b.toArray()]));
+    this.#lines = new LineSegments2(g, new LineMaterial({ ...this.#look, transparent: true, blending: THREE.AdditiveBlending, depthTest: false }));
+    this.#lines.frustumCulled = false;
+    this.#lines.geometry.instanceCount = old.length;
+    this.#group.add(this.#lines);
+  }
+
+  grow(sec: number) {
+    if (!this.#lines || this.#drawn >= this.#ends.length) return;
+    const from = Math.floor(this.#drawn), end = this.#lines.geometry.attributes.instanceEnd as THREE.InterleavedBufferAttribute;
+    this.#drawn = Math.min(this.#ends.length, this.#drawn + sec * this.#pace);
+    for (let i = from; i < Math.min(this.#ends.length, this.#drawn + 1); i++) {
+      const [a, b] = this.#ends[i], tip = a.clone().lerp(b, Math.min(1, this.#drawn - i));
+      end.setXYZ(i, tip.x, tip.y, tip.z);
+    }
+    end.data.needsUpdate = true;
+    this.#lines.geometry.instanceCount = Math.ceil(this.#drawn);
+  }
+}
+
 export class Sea {
   readonly group = new THREE.Group();
   readonly stars: System[];
@@ -63,10 +112,9 @@ export class Sea {
   #look = { x: 0, y: 0, far: 380, turn: 0 };
   #goal = { x: 0, y: 0, far: 250, turn: 0 };
   #tags: Tag[] = [];
-  #lines: LineSegments2 | null = null;
+  #bright = new Threads(this.group, { color: 0xffcf8a, linewidth: 2.2, opacity: 0.85 });
+  #faint = new Threads(this.group, { color: 0x9fb4d8, linewidth: 1.3, opacity: 0.32 });
   #rings: LineSegments2 | null = null;
-  #pairs = 0;
-  #drawn = 0;
   #calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   /** Pixels covered by a sheet at the bottom, and by one on the left. */
   #floor = 0;
@@ -143,17 +191,11 @@ export class Sea {
     this.#widths = [];
   }
 
-  /** Joins stars with glowing lines, which draw themselves in. */
-  join(pairs: [Place, Place][]) {
-    if (this.#lines) this.group.remove(this.#lines);
-    this.#lines = null;
-    if (!pairs.length) return;
-    const g = new LineSegmentsGeometry().setPositions(pairs.flatMap(([a, b]) => [...this.#at(a).toArray(), ...this.#at(b).toArray()]));
-    this.#lines = new LineSegments2(g, new LineMaterial({ color: 0xffcf8a, linewidth: 2.2, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthTest: false }));
-    this.#pairs = pairs.length;
-    this.#lines.frustumCulled = false;
-    this.#drawn = this.#calm ? pairs.length : 0;
-    this.group.add(this.#lines);
+  /** Joins stars with glowing lines, which draw themselves in. New ones are added to those already there. */
+  join(bright: Line[], faint: Line[] = []) {
+    const strung = (lines: Line[]) => lines.map(([a, b]) => ({ key: [a, b].map(spot).join(" "), ends: [this.#at(a), this.#at(b)] as [THREE.Vector3, THREE.Vector3] }));
+    this.#bright.set(strung(bright));
+    this.#faint.set(strung(faint));
   }
 
   /** Draws circles round stars, as far out as each radius. */
@@ -232,10 +274,7 @@ export class Sea {
     camera.up.set(0, 1, 0);
     this.#uniforms.time.value = this.#calm ? 0 : t;
     this.#uniforms.scale.value = innerHeight * this.#pix.value * 0.42;
-    if (this.#lines) {
-      this.#drawn = Math.min(this.#pairs, this.#drawn + dt * Math.max(3, this.#pairs / 4));
-      this.#lines.geometry.instanceCount = Math.floor(this.#drawn);
-    }
+    for (const threads of [this.#bright, this.#faint]) threads.grow(this.#calm ? Infinity : dt);
     camera.updateMatrixWorld();
     if (!this.#widths[0]) this.#widths = this.#tags.map(({ el }) => (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0);
     const spots = this.#tags.map((t) => this.where(t.star)), shown: number[] = [];

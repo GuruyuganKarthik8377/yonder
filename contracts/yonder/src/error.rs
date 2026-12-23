@@ -48,4 +48,10 @@ pub enum Error {
     AlreadyDedicated = 20,
     /// This player already has a home star in this hunt.
     AlreadySettled = 21,
+    /// These two have already joined their stars.
+    AlreadyMet = 22,
+    /// Both people need a home star before they can meet.
+    NoHomeStar = 23,
+    /// Nobody can meet themselves.
+    OnlyYou = 24,
 }

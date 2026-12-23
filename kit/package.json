@@ -8,6 +8,7 @@
   "exports": {
     "./galaxy": "./src/galaxy.ts",
     "./hunt": "./src/hunt.ts",
+    "./meet": "./src/meet.ts",
     "./beacon": "./src/beacon.ts",
     "./clue": "./src/clue.ts",
     "./daily": "./src/daily.ts",

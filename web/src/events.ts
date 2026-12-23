@@ -4,8 +4,10 @@ import type { System } from "yonder-kit/galaxy";
 import { patchFor } from "yonder-kit/clue";
 import { tick as click } from "./audio.ts";
 import type { Gathering } from "./chain.ts";
+import { spot } from "./chain.ts";
 import { now } from "./clock.ts";
-import { atlas, constellation, finders, settlers } from "./crew.ts";
+import { atlas, drawing, finders, settlers } from "./crew.ts";
+import type { Line } from "./crew.ts";
 import type { Helm } from "./helm.ts";
 import { pageUrl } from "./live.ts";
 import { button, copyLink, link, Sheet } from "./sheet.ts";
@@ -16,15 +18,25 @@ interface Shown extends Gathering {
   /** Its stars, where they are drawn, and who claimed each. */
   stars: System[];
   names: string[];
+  /** Between people who met, and between the rest. */
+  bright: Line[];
+  faint: Line[];
 }
 
 export async function events(root: HTMLElement, helm: Helm) {
   const { chain, galaxy, stage } = helm;
   const read = async (): Promise<Shown[]> => {
     const all = await chain.gatherings();
-    const found = (await Promise.all(all.map(async (g) => ({ ...g, settlers: settlers(g.crew, await patchFor(g.hunt.organiser, g.hunt.title)) })))).filter((g) => g.settlers.length);
+    const found = (await Promise.all(all.map(async (g) => {
+      const centre = await patchFor(g.hunt.organiser, g.hunt.title);
+      return { ...g, settlers: settlers(g.crew, centre), ...drawing(g.crew, centre) };
+    }))).filter((g) => g.settlers.length);
     const at = atlas(found.map((g) => g.settlers.map((p) => p.home)));
-    return found.map(({ settlers, ...g }, i) => ({ ...g, names: settlers.map((p) => p.nickname), stars: settlers.map(({ home }, j) => ({ ...galaxy.systemAt(home.x, home.y)!, ...at[i][j] })) }));
+    return found.map(({ settlers, bright, faint, ...g }, i) => {
+      const stars = settlers.map(({ home }, j) => ({ ...galaxy.systemAt(home.x, home.y)!, ...at[i][j] })), drawn = new Map(settlers.map((p, j) => [spot(p.home), stars[j]]));
+      const moved = (lines: Line[]) => lines.map(([a, b]): Line => [drawn.get(spot(a))!, drawn.get(spot(b))!]);
+      return { ...g, names: settlers.map((p) => p.nickname), stars, bright: moved(bright), faint: moved(faint) };
+    });
   };
   const all = await read(), whose = new Map(all.flatMap((e) => e.stars.map((s) => [s, e])));
   helm.chart({ centre: { x: 0, y: 0 }, stars: all.flatMap((e) => e.stars), around: [], flat: true });
@@ -71,7 +83,7 @@ export async function events(root: HTMLElement, helm: Helm) {
 
   helm.leaveTitle();
   stage.showSea();
-  sea.join(all.flatMap((e) => constellation(e.stars) as [System, System][]));
+  sea.join(all.flatMap((e) => e.bright), all.flatMap((e) => e.faint));
   void wash("", 0, 900);
   sheet.hidden = false;
   draw();

@@ -42,6 +42,8 @@ const { id } = await chain.createHunt(organiser, { title, clue: clue(say(star, s
 const funded = await all("fund", crowd, (p) => chain.fund(p.publicKey()));
 const aboard = await all("join", funded, (p, i) => chain.join(p, id, `Player ${i + 1}`));
 const landed = await all("claim", aboard, (p, i) => chain.settle(p, id, stars[i * 37]));
+// Everyone meets the next person along, all at once: the hardest case, since each person is in two meetings.
+await all("meet", landed, async (p, i) => chain.meet(p, id, await chain.invite(landed[(i + 1) % landed.length], id)));
 const key = await keyAt(terms, star.x, star.y);
 await all("solve", landed, (p) => chain.solve(p, id, sign(key, contract, id, p.publicKey())));
 console.log(results((await chain.snapshot(id))!.crew));

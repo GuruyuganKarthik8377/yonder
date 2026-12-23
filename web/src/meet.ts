@@ -1,0 +1,187 @@
+// Meeting someone in a hunt: one of you shows a code, the other scans it, and a
+// line joins your two stars. Both of you sign, and only the one who scans sends.
+import QRCode from "qrcode";
+import { CODE, inviter } from "yonder-kit/meet";
+import { meetSound, tick as click } from "./audio.ts";
+import type { Chain, Hunter, Place, Receipt, Snapshot } from "./chain.ts";
+import { plain, spot } from "./chain.ts";
+import { strangers } from "./crew.ts";
+import { buzz } from "./device.ts";
+import { pageUrl } from "./live.ts";
+import type { Scanner } from "./scan.ts";
+import { button, link, written } from "./sheet.ts";
+import { busy, h, plural } from "./ui.ts";
+import type { Keypair } from "@stellar/stellar-sdk";
+
+/** Seconds before a code that nobody scanned gives way to a new one. It lasts two
+ *  minutes, so whoever scans it always has at least one left to say yes. */
+const FRESH = 60;
+
+/** A code's address, as the QR shows it: the hunt, then the code. */
+export const MEET = /#\/meet\/(\d{1,9})\/([\w-]{144})$/;
+
+type Me = Hunter & { home: Place };
+interface Table {
+  chain: Chain;
+  key: Keypair;
+  hunt: number;
+  centre: Place;
+  live: () => Snapshot;
+  me: () => Me;
+  /** A star's name. */
+  called: (star: Place) => string;
+  /** Notes a meeting this browser sent, and reads the hunt again. */
+  done: (met: Place, receipt: Receipt) => Promise<void>;
+  /** Shows these stars on the map. */
+  look: (stars: Place[]) => void;
+  redraw: () => void;
+  leave: () => void;
+}
+
+export interface Meeting {
+  /** What the sheet says now. */
+  draw: () => HTMLElement[];
+  /** Whoever they are deciding whether to meet. */
+  facing: () => Hunter | undefined;
+  /** Puts the camera away and lets the code go. */
+  close: () => void;
+}
+
+/** Opens on your own code, or on someone else's if you have just scanned it. */
+export function meeting(table: Table, scanned?: string): Meeting {
+  const { chain, key, hunt, centre, live, me, called, redraw, leave } = table, address = key.publicKey();
+  let view: "show" | "scan" | "greet" | "joined" = scanned ? "greet" : "show", code = scanned ?? "", error = "";
+  let camera: Scanner | null = null, opening = false, closed = false;
+  let known = me().met.length, friend: Hunter | null = null, receipt: Receipt | null = null;
+  const qr = h("img.qr", { alt: "Your code, for someone you meet to scan" });
+  let madeAt = -Infinity, making = false;
+
+  const person = (star: Place) => live().crew.find((p) => p.home && spot(p.home) === spot(star));
+
+  /** Signs a new code, unless the one on show is still good. */
+  async function refresh() {
+    if (view !== "show" || making || document.hidden || performance.now() - madeAt < FRESH * 1000) return;
+    making = true;
+    try {
+      const mine = await chain.invite(key, hunt);
+      qr.src = await QRCode.toDataURL(pageUrl(`meet/${hunt}/${mine}`), { margin: 2, width: 720, errorCorrectionLevel: "L" });
+      madeAt = performance.now();
+      if (error) (error = ""), redraw();
+    } catch (e) {
+      const why = plain(e);
+      madeAt = performance.now() - (FRESH - 5) * 1000; // and again in five seconds
+      if (why !== error) (error = why), qr.removeAttribute("src"), redraw();
+    }
+    making = false;
+  }
+  const timer = setInterval(() => void refresh(), 1000);
+
+  function go(to: typeof view) {
+    error = "";
+    if (to !== "scan") camera?.stop(), (camera = null);
+    view = to;
+    if (to === "show") known = me().met.length, void refresh();
+    redraw();
+  }
+
+  async function openCamera() {
+    if (opening) return;
+    opening = true;
+    go("scan");
+    try {
+      const { scan } = await import("./scan.ts"), opened = await scan(read);
+      if (closed || view !== "scan") opened.stop();
+      else (camera = opened), redraw();
+    } catch (e) {
+      console.warn("no camera", e);
+      error = "This browser can't use the camera here. Open your phone's own camera app and point it at their code instead.";
+      if (view === "scan") redraw();
+    }
+    opening = false;
+  }
+  function read(text: string) {
+    if (view !== "scan") return;
+    const seen = text.match(MEET), wrong = !seen ? "That is not a code for meeting someone. Ask them to tap Meet someone." : Number(seen[1]) !== hunt ? "That code is from another hunt." : "";
+    if (wrong && wrong !== error) (error = wrong), redraw();
+    if (!seen || wrong) return;
+    buzz(30);
+    code = seen[2];
+    go("greet");
+  }
+
+  function met(who: Hunter | null) {
+    friend = who;
+    known = me().met.length;
+    if (who?.home) table.look([me().home, who.home]);
+    meetSound();
+    buzz(60, 50, 120);
+    go("joined");
+  }
+
+  function show() {
+    const near = strangers(live().crew, me(), centre)[0], friends = me().met.map((s) => person(s)?.nickname).filter(Boolean);
+    return [
+      h("h2", {}, "Meet someone"),
+      h("p", {}, "Ask them to scan this. A line will join your two stars for good."),
+      h("div.code", {}, qr),
+      h("p.small", {}, "It works for one person, and changes every minute."),
+      near && h("p.quest", {}, "The star nearest yours is ", h("strong", {}, near.nickname), "'s. Can you find them?"),
+      friends.length > 0 && h("p.small", {}, `You have met ${friends.join(", ")}.`),
+      h("div.row", {}, button("Scan theirs", { onclick: () => (click(), void openCamera()) }), link("Back", leave)),
+    ];
+  }
+  const look = () => [
+    h("h2", {}, "Scan their code"),
+    h("p", {}, "Point your camera at the code on their screen."),
+    h("div.code", {}, camera ? camera.view : h("span", {}, error ? "" : "Starting the camera")),
+    h("div.row", {}, link("Show mine instead", () => go("show")), link("Back", leave)),
+  ];
+
+  const from = () => (CODE.test(code) ? inviter(code) : ""), facing = () => (view === "greet" ? live().crew.find((p) => p.address === from() && p.address !== address) : undefined);
+  function greet() {
+    const other = facing();
+    const back = h("div.row", {}, button("Show my code", { onclick: () => (click(), go("show")) }), link("Back", leave));
+    if (from() === address) return [h("h2", {}, "That is your own code"), h("p", {}, "Let someone else scan it."), back];
+    if (!other?.home) return [h("h2", {}, "Nobody here has that code"), h("p", {}, "It may be from someone who has not claimed a star in this hunt yet."), back];
+    const { home, nickname } = other;
+    if (me().met.some((s) => spot(s) === spot(home))) return [h("h2", {}, `You and ${nickname} have met`), h("p", {}, "Your stars are already joined. Find someone new."), back];
+    table.look([me().home, home]);
+    const yes = button("Join our stars", {
+      onclick: () => void busy(yes, "Joining your stars", async () => {
+        error = "";
+        receipt = await chain.meet(key, hunt, code);
+        await table.done(home, receipt);
+        met(other);
+      }, (e) => (error = plain(e))).finally(() => closed || view !== "greet" || redraw()),
+    });
+    return [h("p.moment", {}, "You found"), h("h2", {}, nickname), h("p", {}, `Their star is ${called(home)}. Yours is ${called(me().home)}.`), h("div.row", {}, yes, error && link("Scan again", () => void openCamera()), link("Not now", leave))];
+  }
+
+  const joined = () => [
+    h("p.moment", {}, "Two stars, joined"),
+    h("h2", {}, friend ? `You met ${friend.nickname}.` : "You met someone new."),
+    receipt ? written(chain, receipt) : h("p.receipt", {}, "Written to Stellar, signed by you both."),
+    me().met.length > 1 && h("p", {}, `That makes ${plural(me().met.length, "person", "people")} you have met here.`),
+    h("div.row", {}, button("Meet someone else", { onclick: () => (click(), (receipt = null), go("show")) }), link("Back", leave)),
+  ];
+
+  void refresh();
+  return {
+    facing,
+    draw() {
+      const now = me().met;
+      if (view === "show" && now.length > known) {
+        madeAt = -Infinity; // that code is spent
+        receipt = null;
+        queueMicrotask(() => closed || met(person(now.at(-1)!) ?? null));
+      }
+      const parts = { show, scan: look, greet, joined }[view]();
+      return [...parts, error && h("p.err", { role: "alert" }, error)].filter((p) => p instanceof HTMLElement);
+    },
+    close() {
+      closed = true;
+      clearInterval(timer);
+      camera?.stop();
+    },
+  };
+}

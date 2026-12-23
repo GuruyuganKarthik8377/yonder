@@ -130,7 +130,7 @@ export async function organise(root: HTMLElement, helm: Helm) {
     h("small", {}, "Test network only: the money has no value. The key that runs this hunt stays in this browser, so keep using this computer."));
   const panel = h("section.panel", {},
     h("h1", {}, "Hide a star"),
-    h("p", {}, "Everyone in the room makes their first Stellar transactions, then races to find the star you hide. It takes about ten minutes, and nobody needs a wallet."),
+    h("p", {}, "Everyone in the room makes their first Stellar transactions, then races to find the star you hide. When two people meet, they can join their stars, and your event's constellation shows who met whom. Nobody needs a wallet."),
     mine.length > 0 && h("section", {}, h("h2", {}, "Your hunts"), h("ul.mystars", {}, ...mine.map((m) =>
       h("li", {}, h("button", { onclick: () => (location.hash = `#/run/${m.id}`) }, h("b", {}, m.title), h("span", {}, now() < m.endsAt ? "Running now" : dayText(m.endsAt))))))),
     form);
@@ -184,7 +184,7 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
   function draw() {
     drawn = state();
     const r = results(live.crew);
-    tally.textContent = [plural(r.joined, "player"), `${r.settled} with a home star`, `${r.found} of ${plural(live.hunt.places, "prize")} won`, r.typical !== null && `${clockText(r.typical)} to find it, typically`].filter(Boolean).join(" · ");
+    tally.textContent = [plural(r.joined, "player"), `${r.settled} with a home star`, r.meetings > 0 && plural(r.meetings, "meeting"), `${r.found} of ${plural(live.hunt.places, "prize")} won`, r.typical !== null && `${clockText(r.typical)} to find it, typically`].filter(Boolean).join(" · ");
     table.replaceChildren(h("tr", {}, ...["Player", "Home star", "Found it", "Time taken"].map((t) => h("th", {}, t))),
       ...live.crew.map((p) => h("tr", {}, h("td", {}, p.nickname), h("td", {}, p.home ? galaxy.systemAt(p.home.x, p.home.y)!.name : "-"), h("td", {}, p.place ? nth(p.place) : "-"), h("td", {}, p.place ? clockText(p.solvedAt - p.joinedAt) : "-"))));
 

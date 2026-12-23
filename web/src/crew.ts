@@ -1,23 +1,24 @@
 // Working things out from a hunt's crew.
 import { REACH } from "yonder-kit/clue";
+import { spot } from "./chain.ts";
 import type { Hunter, Place } from "./chain.ts";
 
+export type Line = [Place, Place];
+
 /** Joins stars into one constellation: the shortest set of lines that reaches
- *  them all. */
-export function constellation(stars: Place[]): [Place, Place][] {
-  const rest = [...new Map(stars.map((s) => [`${s.x},${s.y}`, s])).values()];
-  const inside = rest.splice(0, 1), lines: [Place, Place][] = [];
-  while (rest.length) {
-    let best = { d: Infinity, from: inside[0], i: 0 };
-    for (const from of inside) rest.forEach((to, i) => {
-      const d = (from.x - to.x) ** 2 + (from.y - to.y) ** 2;
-      if (d < best.d) best = { d, from, i };
-    });
-    const [to] = rest.splice(best.i, 1);
-    lines.push([best.from, to]);
-    inside.push(to);
-  }
-  return lines;
+ *  them all, or what is still missing from one when some are joined already. */
+export function constellation(stars: Place[], joined: Line[] = []): Line[] {
+  const all = [...new Map(stars.map((s) => [spot(s), s])).values()], leads = new Map(all.map((s) => [spot(s), spot(s)]));
+  const group = (s: string): string => (leads.get(s) === s ? s : group(leads.get(s)!));
+  /** Puts two stars in one group; false if they are in the same one already. */
+  const join = ([a, b]: Line) => {
+    const [x, y] = [group(spot(a)), group(spot(b))];
+    leads.set(x, y);
+    return x !== y;
+  };
+  joined.forEach(join);
+  const pairs = all.flatMap((a, i) => all.slice(i + 1).map((b) => ({ line: [a, b] as Line, d: (a.x - b.x) ** 2 + (a.y - b.y) ** 2 })));
+  return pairs.sort((p, q) => p.d - q.d).map((p) => p.line).filter(join);
 }
 
 export interface Results {
@@ -28,6 +29,9 @@ export interface Results {
    *  one; null if nobody did. */
   settling: number | null;
   typical: number | null;
+  /** Meetings, and how many people were in at least one. */
+  meetings: number;
+  mixed: number;
 }
 export function results(crew: Hunter[]): Results {
   const settled = crew.filter((p) => p.home), found = crew.filter((p) => p.place);
@@ -37,6 +41,8 @@ export function results(crew: Hunter[]): Results {
     found: found.length,
     settling: median(settled.map((p) => p.settledAt - p.joinedAt)),
     typical: median(found.map((p) => p.solvedAt - p.joinedAt)),
+    meetings: crew.reduce((n, p) => n + p.met.length, 0) / 2,
+    mixed: crew.filter((p) => p.met.length).length,
   };
 }
 function median(of: number[]): number | null {
@@ -51,13 +57,39 @@ export const settlers = (crew: Hunter[], centre: Place) =>
 /** Their stars. */
 export const homes = (crew: Hunter[], centre: Place): Place[] => settlers(crew, centre).map((p) => p.home);
 
+/** Everyone who met, once for each pair. */
+export function meetings(crew: Hunter[]): [Hunter, Hunter][] {
+  const at = new Map(crew.flatMap((p) => (p.home ? [[spot(p.home), p] as const] : []))), done = new Set<Hunter>();
+  return crew.flatMap((p) => {
+    done.add(p);
+    return p.met.flatMap((star): [Hunter, Hunter][] => {
+      const other = at.get(spot(star));
+      return other && !done.has(other) ? [[p, other]] : [];
+    });
+  });
+}
+
+/** An event's constellation: bright lines between people who met, and faint ones
+ *  that hold the rest of the shape together. With no meetings it is all bright. */
+export function drawing(crew: Hunter[], centre: Place): { bright: Line[]; faint: Line[] } {
+  const near = settlers(crew, centre), met = meetings(near).map(([a, b]): Line => [a.home!, b.home!]), rest = constellation(near.map((p) => p.home), met);
+  return met.length ? { bright: met, faint: rest } : { bright: rest, faint: [] };
+}
+
+/** The people a player has not met yet, the one whose star is nearest first. */
+export function strangers(crew: Hunter[], me: Hunter & { home: Place }, centre: Place) {
+  const met = new Set(me.met.map(spot)), far = (p: { home: Place }) => Math.hypot(p.home.x - me.home.x, p.home.y - me.home.y);
+  return settlers(crew, centre).filter((p) => p.address !== me.address && !met.has(spot(p.home))).sort((a, b) => far(a) - far(b));
+}
+
 /** A crew with what a player has just done in it: Stellar's answer to the next
  *  question can still be a moment behind its answer to the last one. */
 export function caughtUp(crew: Hunter[], address: string, did: Partial<Hunter>): Hunter[] {
   const seat = crew.find((p) => p.address === address);
-  if (!seat) return did.nickname ? [...crew, { address, nickname: did.nickname, joinedAt: 0, place: 0, solvedAt: 0, home: null, settledAt: 0, ...did }] : crew;
-  if ((seat.home || !did.home) && (seat.place || !did.place)) return crew;
-  return crew.map((p) => (p === seat ? { ...p, ...(!p.home && did.home && { home: did.home, settledAt: did.settledAt! }), ...(!p.place && did.place && { place: did.place, solvedAt: did.solvedAt! }) } : p));
+  if (!seat) return did.nickname ? [...crew, { address, nickname: did.nickname, joinedAt: 0, place: 0, solvedAt: 0, home: null, settledAt: 0, met: [], ...did }] : crew;
+  const met = did.met && did.met.length > seat.met.length;
+  if ((seat.home || !did.home) && (seat.place || !did.place) && !met) return crew;
+  return crew.map((p) => (p === seat ? { ...p, ...(!p.home && did.home && { home: did.home, settledAt: did.settledAt! }), ...(!p.place && did.place && { place: did.place, solvedAt: did.solvedAt! }), ...(met && { met: did.met }) } : p));
 }
 
 /** How far apart the map of events sets its constellations, and the widest one. */

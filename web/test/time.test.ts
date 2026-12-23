@@ -20,7 +20,7 @@ test("where storage is blocked, things are remembered while the page is open", (
   assert.equal(store.getItem("a"), "1");
 });
 
-const seat = (address: string, more: Partial<Hunter> = {}): Hunter => ({ address, nickname: address, joinedAt: 5, place: 0, solvedAt: 0, home: null, settledAt: 0, ...more });
+const seat = (address: string, more: Partial<Hunter> = {}): Hunter => ({ address, nickname: address, joinedAt: 5, place: 0, solvedAt: 0, home: null, settledAt: 0, met: [], ...more });
 test("an answer that is behind does not undo what the player just did", () => {
   const home = { x: 1, y: 2 }, crew = [seat("ana"), seat("ben")];
   assert.equal(caughtUp(crew, "ana", {}), crew);
@@ -32,6 +32,9 @@ test("an answer that is behind does not undo what the player just did", () => {
   assert.deepEqual(caughtUp([seat("ana", { home, settledAt: 19 })], "ana", won), [seat("ana", { home, settledAt: 19, place: 1, solvedAt: 30 })]);
   const fresh = [seat("ana", { home, settledAt: 19, place: 2, solvedAt: 29 })];
   assert.equal(caughtUp(fresh, "ana", won), fresh); // Stellar's own word wins
+  const star = { x: 3, y: 4 }, met = [seat("ana", { home, settledAt: 19, met: [star] })];
+  assert.deepEqual(caughtUp([seat("ana", { home, settledAt: 19 })], "ana", { ...did, met: [star] }), met);
+  assert.equal(caughtUp(met, "ana", { ...did, met: [star] }), met);
 });
 
 test("a hunt is followed by one loop, and an old answer never replaces a newer one", async () => {

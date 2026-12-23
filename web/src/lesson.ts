@@ -17,7 +17,7 @@ interface Card {
   proof?: (string | HTMLElement)[];
 }
 
-function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string | null, did: Trail): Card[] {
+function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string | null, met: boolean, did: Trail): Card[] {
   const out = (label: string, href: string) => (href ? [" ", h("a", { href, target: "_blank", rel: "noopener" }, label)] : []);
   const cost = (r: Receipt) => (r.fee ? ` and cost ${r.fee.toFixed(r.fee < 0.1 ? 3 : 2)} test XLM` : "");
   const took = (what: string, r?: Receipt) => r && [`${what} took ${r.seconds.toFixed(1)} seconds${cost(r)}.`, ...out("See it on Stellar", chain.link(r))];
@@ -40,6 +40,11 @@ function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string |
       ask: "What is your certificate, to Stellar?", choices: ["A picture on our server", "An email address", "A token in your account"], right: 2,
       told: "A token: a record that belongs to your account, which any app can look up. The contract even draws the picture. This token can never be sold or moved, but others can. Digital dollars are tokens too.",
     }] : []),
+    ...(met ? [{
+      ask: "Two of you met, but only one sent it. How did the other agree?", choices: ["They signed it beforehand", "They didn't have to", "Your host agreed for them"], right: 0,
+      told: "They signed it beforehand. The code was a signed slip: good for one meeting, in this hunt, for two minutes. The other person added their own signature and sent both. Stellar checked the two before the contract did anything. In the same way an app can act for you on Stellar, but only as far as you signed.",
+      proof: did.meet && took("Your meeting", did.meet),
+    }] : []),
     ...(hunt.prize > 0n ? [{
       ask: "Who pays the finders?", choices: ["The contract", "Your host, by hand", "A bank"], right: 0,
       told: `The contract. Your host had to lock ${hunt.places > 1 ? `all ${hunt.places} prizes` : "the prize"} of ${xlm(hunt.prize)} in it before anyone could join. The right answer releases one at once, so nobody has to trust the host to pay later.`,
@@ -49,8 +54,8 @@ function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string |
 }
 
 /** Runs the lesson inside a sheet. `redraw` shows it afresh; `leave` ends it. */
-export function lesson(chain: Chain, live: Snapshot, address: string, star: string | null, did: Trail, redraw: () => void, leave: () => void): () => HTMLElement[] {
-  const all = cards(chain, live, address, star, did);
+export function lesson(chain: Chain, live: Snapshot, address: string, star: string | null, met: boolean, did: Trail, redraw: () => void, leave: () => void): () => HTMLElement[] {
+  const all = cards(chain, live, address, star, met, did);
   let at = 0, guess: number | null = null, right = 0;
   const answer = (i: number) => {
     click();

@@ -11,7 +11,7 @@ export const NETWORK = {
 
 /** The deployed contract: a TEST COPY from 23 Dec 2026, until the final one.
  *  `VITE_CONTRACT` replaces it. */
-export const CONTRACT: string = import.meta.env?.VITE_CONTRACT ?? "CCP3WSUETO4IZQTCJLWPZFP7GQRRG2VASFSC64C6SCSWIUUCV3CIRWHQ";
+export const CONTRACT: string = import.meta.env?.VITE_CONTRACT ?? "CCVAC4SUS2DHWCJ5OJVALCGOKZTKHFBYAO6EJDKECN45DLBMQVV555E3";
 
 /** One XLM, in the contract's smallest unit. */
 export const XLM = 10_000_000n;

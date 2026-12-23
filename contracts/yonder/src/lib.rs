@@ -6,6 +6,8 @@
 //! - **Claims.** The first pilot to claim a star is its discoverer for good.
 //! - **Hunts.** An organiser hides prizes at a star and shares a clue. Whoever
 //!   finds the star is paid straight away; what nobody wins goes back.
+//! - **Meetings.** Two players who meet can join their stars. Both sign, in one
+//!   transaction, and the lines between them become the event's constellation.
 //! - **Certificates.** Every claim is also a non-fungible token (SEP-50) that
 //!   cannot be moved. The contract draws its picture, so nothing is hosted.
 //! - **Alignments.** Planets move with Stellar's ledgers. A star claimed as its
@@ -165,6 +167,13 @@ impl Yonder {
     /// certificate names the hunt and the day.
     pub fn settle(env: Env, hunt_id: u32, player: Address, x: i32, y: i32) -> Result<Claim, Error> {
         hunt::settle(&env, hunt_id, player, x, y)
+    }
+
+    /// Joins the home stars of two players who met. `a` signs in advance, for
+    /// `hunt_id` alone, and shows that as a code; `b` scans it, signs the whole
+    /// call and sends it.
+    pub fn meet(env: Env, hunt_id: u32, a: Address, b: Address) -> Result<(), Error> {
+        hunt::meet(&env, hunt_id, a, b)
     }
 
     /// Proves that `player` found the star, and pays them. Returns their place.

@@ -10,7 +10,8 @@ import { Galaxy } from "yonder-kit/galaxy";
 import { keyAt, lockFor, opens, sign } from "yonder-kit/hunt";
 import { NETWORK, XLM } from "../src/config.ts";
 import type { Receipt } from "../src/chain.ts";
-import { Refusal, spot } from "../src/chain.ts";
+import { OLD_CODE, Refusal, spot, USED_CODE } from "../src/chain.ts";
+import { meetings } from "../src/crew.ts";
 import { Stellar } from "../src/stellar.ts";
 
 const contract = process.env.VITE_CONTRACT;
@@ -39,7 +40,7 @@ await timed("fund organiser", chain.fund(organiser.publicKey()));
 await timed("fund player", chain.fund(ana.publicKey()));
 const stars = survey(galaxy, await patchFor(organiser.publicKey(), title));
 const star = stars.find((s) => s.planets.length === 4)!, said = suggest(stars, star);
-const endsAt = Math.floor(Date.now() / 1000) + 55, terms = { organiser: organiser.publicKey(), title, endsAt };
+const endsAt = Math.floor(Date.now() / 1000) + 85, terms = { organiser: organiser.publicKey(), title, endsAt };
 const lock = await lockFor(terms, star.x, star.y);
 const { id } = await step("create hunt", chain.createHunt(organiser, { title, clue: clue(say(star, said)), lock, prize: 5n * XLM, places: 2, endsAt, minStars: 0, listed: true }));
 
@@ -63,6 +64,18 @@ assert.ok(Math.abs(claim.at - Date.now() / 1000) < 120);
 await assert.rejects(chain.settle(ana, id, stars[5]), (e) => e instanceof Refusal && e.code === 21);
 const [latest] = await timed("map of events", chain.gatherings());
 assert.deepEqual([latest.hunt.title, latest.crew.map((p) => p.home)], [title, [{ x: home.x, y: home.y }]]);
+
+// Ben scans Ana's code. A second person can't use it, and nor can one made for another hunt.
+const ben = Keypair.random(), cem = Keypair.random();
+await Promise.all([ben, cem].map((p) => chain.fund(p.publicKey())));
+for (const [i, p] of [ben, cem].entries()) await chain.join(p, id, ["Ben", "Cem"][i]), await chain.settle(p, id, stars.filter((s) => s !== home && s !== star)[40 + i]);
+const code = await timed("sign a code", chain.invite(ana, id));
+await step("meet", chain.meet(ben, id, code));
+await assert.rejects(chain.meet(cem, id, code), (e) => e instanceof Refusal && e.message === USED_CODE);
+await assert.rejects(chain.meet(cem, id, await chain.invite(ana, id === 0 ? 1 : 0)), (e) => e instanceof Refusal && e.message === OLD_CODE);
+await assert.rejects(chain.meet(ana, id, await chain.invite(ben, id)), (e) => e instanceof Refusal && e.code === 22);
+await assert.rejects(chain.meet(ana, id, await chain.invite(ana, id)), (e) => e instanceof Refusal && e.code === 24);
+assert.deepEqual(meetings((await chain.snapshot(id))!.crew).map((m) => m.map((p) => p.nickname)), [["Ana", "Ben"]]);
 
 const key = await keyAt(terms, star.x, star.y);
 await assert.rejects(chain.solve(ana, id, sign(key, contract, id, organiser.publicKey())), "a copied answer");

@@ -3,7 +3,9 @@
 // Only the development server offers it.
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { answer } from "yonder-kit/hunt";
-import { Refusal, spot } from "./chain.ts";
+import { genuine, invite, inviter, lastLedger } from "yonder-kit/meet";
+import { OLD_CODE, Refusal, spot, USED_CODE } from "./chain.ts";
+import { LEDGER_MS, NETWORK } from "./config.ts";
 import type { Chain, Discovery, Gathering, Hunter, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 
 interface Saved {
@@ -12,6 +14,8 @@ interface Saved {
   dedications?: Record<string, string>;
   events?: Record<string, { at: number; hunt: number; event: string }>;
   pilots: Record<string, { stars: number; home: Place }>;
+  /** Codes that have been used. */
+  codes?: string[];
 }
 type Store = Pick<Storage, "getItem" | "setItem">;
 
@@ -99,7 +103,7 @@ export class Rehearsal implements Chain {
     if (h.crew.some((p) => p.address === address)) throw new Refusal(9);
     if (!/^[A-Za-z0-9 _-]{1,20}$/.test(nickname) || !/[A-Za-z0-9]/.test(nickname)) throw new Refusal(5);
     if ((s.pilots[address]?.stars ?? 0) < h.hunt.minStars) throw new Refusal(16);
-    h.crew.push({ address, nickname, joinedAt: now, place: 0, solvedAt: 0, home: null, settledAt: 0 } satisfies Hunter);
+    h.crew.push({ address, nickname, joinedAt: now, place: 0, solvedAt: 0, home: null, settledAt: 0, met: [] } satisfies Hunter);
     h.hunt.players++;
   });
 
@@ -120,6 +124,22 @@ export class Rehearsal implements Chain {
     me.home = { x: star.x, y: star.y };
     me.settledAt = now;
     s.events = { ...s.events, [spot(star)]: { at: now, hunt: id, event: h.hunt.title } };
+  });
+
+  #ledger = () => Math.floor(Date.now() / LEDGER_MS);
+  invite = async (player: Keypair, id: number) => invite(player, this.contract, id, this.#ledger(), NETWORK.passphrase);
+  meet = (player: Keypair, id: number, code: string) => this.#change((s, now) => {
+    const [a, b] = [inviter(code), player.publicKey()];
+    if (a === b) throw new Refusal(24);
+    if (!genuine(code, this.contract, id, NETWORK.passphrase) || this.#ledger() > lastLedger(code)) throw new Refusal(0, OLD_CODE);
+    if (s.codes?.includes(code)) throw new Refusal(0, USED_CODE);
+    const h = open(s, id, now), [host, guest] = [a, b].map((address) => h.crew.find((p) => p.address === address));
+    if (!host || !guest) throw new Refusal(10);
+    if (!host.home || !guest.home) throw new Refusal(23);
+    if (host.met.some((star) => spot(star) === spot(guest.home!))) throw new Refusal(22);
+    host.met.push(guest.home);
+    guest.met.push(host.home);
+    s.codes = [...(s.codes ?? []), code];
   });
 
   dedicate = (pilot: Keypair, star: Place, to: string) => this.#change((s) => {

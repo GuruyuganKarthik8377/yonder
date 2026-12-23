@@ -8,12 +8,15 @@ import { tick as click } from "./audio.ts";
 import type { Hunter, Place, Receipt, Snapshot } from "./chain.ts";
 import { plain, Refusal, spot } from "./chain.ts";
 import { now } from "./clock.ts";
-import { caughtUp, constellation, finders, homes as homesOf } from "./crew.ts";
+import { caughtUp, drawing, finders, homes as homesOf } from "./crew.ts";
 import type { Helm } from "./helm.ts";
 import { follow } from "./follow.ts";
 import { patch } from "./live.ts";
 import { lesson } from "./lesson.ts";
+import { meeting } from "./meet.ts";
+import type { Meeting } from "./meet.ts";
 import { ignite } from "./moments.ts";
+import { inviter } from "yonder-kit/meet";
 import { stayAwake } from "./device.ts";
 import { guest, keepNickname, keepStep, markFunded, nickname, ruledOut, ruleOut, trail } from "./session.ts";
 import { about, button, Certificate, colours, link, Sheet, written } from "./sheet.ts";
@@ -25,7 +28,8 @@ import { MAX_NICKNAME, nicknamed, tidyNickname } from "./words.ts";
 /** Lighting up more stars than this says nothing. */
 const MANY = 400;
 
-export async function play(root: HTMLElement, helm: Helm, id: number) {
+/** `scanned`: the code of someone they have just met, if that is what brought them here. */
+export async function play(root: HTMLElement, helm: Helm, id: number, scanned = "") {
   const { chain, galaxy, stage } = helm;
   const first = await chain.snapshot(id);
   if (!first) throw new Refusal(3);
@@ -50,7 +54,9 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
   const over = () => now() >= live.hunt.endsAt;
   const step = () => (over() ? "over" : !me() || !aboard ? "join" : !me()!.home ? "settle" : landed ? "landed" : me()!.place ? "won" : live.hunt.finders >= live.hunt.places ? "full" : "hunt");
   const fail = (e: unknown) => ((error = plain(e)), draw());
-  let learning: (() => HTMLElement[]) | null = null;
+  let learning: (() => HTMLElement[]) | null = null, meet: Meeting | null = null;
+  /** Whoever showed the code that brought them here, until they have met. */
+  const host = () => (scanned ? live.crew.find((p) => p.address === inviter(scanned) && p.address !== address) : undefined);
   const proof = () => receipt && written(chain, receipt);
   /** What this page has seen itself do here. */
   const did: Partial<Hunter> = {};
@@ -87,6 +93,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     title.querySelector(".opening__start")!.replaceWith(h("form.opening__start.aboard", { onsubmit: enter }, name, go, wrong,
       h("small", {}, "No wallet needed: this makes you a Stellar account on the test network. Your nickname will be public, so don't use your full name."),
       hunt.minStars > 0 && h("small", {}, `This hunt is for explorers who already hold ${plural(hunt.minStars, "certificate")}. `, h("a", { href: "#" }, "Claim a star")),
+      host() && h("small", {}, `${host()!.nickname} wants to join your stars. Come aboard and claim one first.`),
       !store.lasts() && h("small", {}, "This browser is set to keep nothing, so leave this page open until the hunt is over.")));
     title.classList.add("opening--ready");
   }
@@ -137,8 +144,41 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     h("p.moment", {}, "Your home star"),
     h("h2", {}, `${at.get(spot(me()!.home!))!.name} is yours, for good.`),
     proof(), mine(),
-    h("div.row", {}, button("Now find the hidden star", { onclick: () => ((landed = false), (receipt = null), void back()) })),
+    h("div.row", {}, button("Now find the hidden star", { onclick: () => ((landed = false), (receipt = null), void back()) }), greeting()),
   ];
+
+  // --- Meeting people ---
+
+  /** The way to the code, or straight to whoever is waiting. */
+  const greeting = () => {
+    const waiting = host();
+    return live.crew.length > 1 && link(waiting ? `Meet ${waiting.nickname}` : "Meet someone", () => void greet());
+  };
+  async function greet() {
+    const code = host() ? scanned : undefined;
+    scanned = "";
+    landed = false;
+    receipt = null;
+    if (helm.at) await helm.map();
+    meet = meeting({
+      chain, key, hunt: id, centre: sector.centre, live: () => live, me: () => me() as Hunter & { home: Place },
+      called: (s) => at.get(spot(s))?.name ?? galaxy.systemAt(s.x, s.y)!.name,
+      done: async (star, r) => {
+        keepStep(chain.contract, id, "meet", r);
+        know(live, { met: [...me()!.met, star] });
+        await feed.look();
+      },
+      look: (two) => (sea.light(two), sea.frame(two, 1.9)),
+      redraw: draw,
+      leave: () => (part(), sea.home(), draw()),
+    }, code);
+    sheet.scrollTop = 0;
+    draw();
+  }
+  function part() {
+    meet?.close();
+    meet = null;
+  }
 
   const fitting = () => matching(stars, filter);
   const chosen = () => FACTS.some((f) => filter[f] !== undefined);
@@ -151,6 +191,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
         proof(), h("p.clue", {}, live.hunt.clue), ...live.hints.map((t) => h("p.hint", {}, t.text)), chips(), note && h("p.note", {}, note),
         h("p.count", {}, set ? (left.length ? h("strong", {}, plural(left.length, "star fits", "stars fit")) : h("strong", {}, "No star fits.")) : "Match the clue, and the stars that fit will light up.",
           !!set && !!left.length && (few ? button("Fly there", { onclick: () => void visit(left[0]) }) : " Add another fact.")),
+        live.crew.length > 1 && h("div.row", {}, greeting()),
       ];
     const searched = gone.has(spot(s)), others = left.filter((o) => o !== s);
     const next = others.length > 0 && few && (searched ? button(`Next star · ${others.length} left`, { onclick: () => void visit(nearest(others, s)) }) : link(`Next of ${others.length + 1}`, () => void visit(others[(left.indexOf(s) + 1) % others.length])));
@@ -224,31 +265,32 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
       h("p.moment", {}, p.place === 1 ? "First to find it" : `${nth(p.place)} place`),
       h("h2", {}, "You found the hidden star."),
       h("p", {}, live.hunt.prize ? `${xlm(live.hunt.prize)} is already in your account.` : "Your place is on Stellar for good.", live.hunt.finders < live.hunt.places ? " Keep it secret: others are still looking." : " That was the last prize."),
-      proof(), h("div.row", {}, learn(), helm.at && link("Back to the stars", () => void back())), mine(),
+      proof(), h("div.row", {}, learn(), greeting(), helm.at && link("Back to the stars", () => void back())), mine(),
     ];
   }
-  const full = () => [h("h2", {}, "Every prize has been won."), h("p", {}, "Watch the big screen for the constellation you all made."), h("div.row", {}, learn(), helm.at && link("Back to the stars", () => void back())), mine()];
+  const full = () => [h("h2", {}, "Every prize has been won."), h("p", {}, "There is still time to meet people. Every meeting adds a line to the constellation on the big screen."), h("div.row", {}, learn(), greeting(), helm.at && link("Back to the stars", () => void back())), mine()];
   /** While others are still looking, or afterwards: what it all meant. */
   const learn = () => button("What did you just do?", {
     onclick: () => {
       const home = me()?.home, end = () => ((learning = null), draw());
-      learning = lesson(chain, live, address, home ? at.get(spot(home))!.name : null, trail(chain.contract, id), draw, end);
+      learning = lesson(chain, live, address, home ? at.get(spot(home))!.name : null, !!me()?.met.length, trail(chain.contract, id), draw, end);
       draw();
       sheet.scrollTop = 0;
     },
   });
 
   function ended() {
-    const homes = homesOf(live.crew, sector.centre);
+    const homes = homesOf(live.crew, sector.centre), { bright, faint } = drawing(live.crew, sector.centre), friends = me()?.met.length;
     sea.light(homes);
-    sea.join(constellation(homes));
+    sea.join(bright, faint);
     sea.frame(homes);
     const r = live.revealed && at.get(spot(live.revealed)), winners = finders(live.crew), home = me()?.home;
     return [
       h("h2", {}, "The hunt is over."),
       h("p", {}, winners.length ? `Found by ${winners.map((p) => p.nickname).join(", ")}.` : "Nobody found it this time."),
       r ? h("p", {}, "It was hidden at ", h("strong", {}, r.name), ". ", verdict) : h("p.small", {}, "The organiser has not revealed the star yet."),
-      homes.length > 1 && h("p", {}, "The lines join the stars you all claimed: your own constellation."),
+      homes.length > 1 && h("p", {}, faint.length || friends ? "Bright lines join the people who met. Together they make your own constellation." : "The lines join the stars you all claimed: your own constellation."),
+      !!friends && h("p", {}, `You met ${plural(friends, "person", "people")} here.`),
       me() && h("div.row", {}, learn()),
       home && mine(),
       h("div.row", {}, h("a", { href: home ? `#${spot(home)}` : "#" }, home ? "Explore from your star" : "Explore Yonder"), h("a", { href: "#/daily" }, "Play today's Daily Star"), h("a", { href: `#/report/${id}` }, "The event's report")),
@@ -299,22 +341,25 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
       return void helm.map().finally(() => ((leaving = false), draw()));
     }
     shown = now;
-    const parts = learning && now !== "settle" ? learning() : { settle, landed: moment, hunt, won, full, over: ended }[now]();
+    if (now === "over" || now === "settle") part();
+    const parts = meet ? meet.draw() : learning && now !== "settle" ? learning() : { settle, landed: moment, hunt, won, full, over: ended }[now]();
     sheet.replaceChildren(...[...parts, error && h("p.err", { role: "alert" }, error)].filter((p) => p instanceof HTMLElement));
-    sheet.dataset.stage = learning ? "lesson" : now;
-    const home = me()?.home;
-    sea.tag(now === "over" ? live.crew.filter((p) => p.home).map((p) => ({ star: p.home!, el: name(p.nickname, p.address === address) })) : home ? [{ star: home, el: name("Home", true) }] : []);
+    sheet.dataset.stage = meet ? "meet" : learning ? "lesson" : now;
+    const home = me()?.home, met = live.crew.filter((p) => p.home && me()?.met.some((s) => spot(s) === spot(p.home!))), facing = meet?.facing();
+    if (home && now !== "over") sea.join(met.map((p) => [home, p.home!]));
+    sea.tag(now === "over" ? live.crew.filter((p) => p.home).map((p) => ({ star: p.home!, el: name(p.nickname, p.address === address) })) : home ? [{ star: home, el: name("Home", true) }, ...[...met, facing].filter((p, i, all) => p?.home && all.indexOf(p) === i).map((p) => ({ star: p!.home!, el: name(p!.nickname, false) }))] : []);
   }
   sea.onpick = (s) => {
     const now = step();
     click();
+    if (meet) return;
     if (now === "settle") {
       error = "";
       void chain.claimed([s]).then((c) => (c.size ? ((error = `${s.name} is already claimed. Pick another.`), draw()) : visit(s)), fail);
     } else if (now === "hunt" && !found && chosen() && matching([s], filter).length) void visit(s);
   };
 
-  const state = () => JSON.stringify([step(), live.hints.length, me()?.home, me()?.place, live.revealed, step() === "over" && live.crew.length]);
+  const state = () => JSON.stringify([step(), live.hints.length, me()?.home, me()?.place, me()?.met, meet && live.crew.filter((p) => p.home).length, live.revealed, live.crew.length > 1, step() === "over" && live.crew.length]);
   let before = state();
   const changed = () => {
     if (state() === before || sheet.querySelector(".busy")) return;
@@ -342,7 +387,8 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     stage.showSea();
     void wash("", 0, 900);
     sheet.hidden = false;
-    draw();
+    if (host() && me()?.home && !over()) void greet();
+    else draw();
   }
   if (me() || over()) await straightIn();
   else title();

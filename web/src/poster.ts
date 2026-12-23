@@ -1,6 +1,6 @@
 // The group's constellation as a picture to keep.
 import type { Place, Snapshot } from "./chain.ts";
-import { constellation, finders, homes } from "./crew.ts";
+import { drawing, finders, homes, meetings } from "./crew.ts";
 import type { Patch } from "./live.ts";
 import { plural } from "./ui.ts";
 
@@ -42,14 +42,15 @@ export function poster({ hunt, crew }: Snapshot, { stars, centre, around }: Patc
     const [x, y] = nudged(s), edge = Math.min(x - 40, W - 40 - x, y - 40, 1300 - y) / 160;
     if (edge > 0) dot([x, y], 1.3, "#ffd2a1", 0.36 * Math.min(1, edge));
   }
-  g.globalAlpha = 0.85;
-  g.strokeStyle = "#ffd479";
-  g.lineWidth = 2.5;
-  for (const [a, b] of constellation(named)) {
-    g.beginPath();
-    g.moveTo(...at(a));
-    g.lineTo(...at(b));
-    g.stroke();
+  const { bright, faint } = drawing(crew, centre), met = meetings(crew).length;
+  for (const [lines, color, alpha, width] of [[faint, "#9fb4d8", 0.4, 1.5], [bright, "#ffd479", 0.85, 2.5]] as const) {
+    Object.assign(g, { globalAlpha: alpha, strokeStyle: color, lineWidth: width });
+    for (const [a, b] of lines) {
+      g.beginPath();
+      g.moveTo(...at(a));
+      g.lineTo(...at(b));
+      g.stroke();
+    }
   }
   g.textAlign = "center";
   g.font = "300 26px Jost, sans-serif";
@@ -73,7 +74,7 @@ export function poster({ hunt, crew }: Snapshot, { stars, centre, around }: Patc
   const first = finders(crew)[0];
   g.fillStyle = "#aab3c8";
   g.font = "300 32px Jost, sans-serif";
-  g.fillText(`A constellation by ${plural(named.length, "explorer")}${first ? `. ${first.nickname} found the hidden star` : ""}`, W / 2, 1460, W - 200);
+  g.fillText(`A constellation by ${plural(named.length, "explorer")}${met ? ` who met ${plural(met, "time")}` : ""}${first ? `. ${first.nickname} found the hidden star` : ""}`, W / 2, 1460, W - 200);
   g.fillStyle = "#6b7690";
   g.font = "300 24px Jost, sans-serif";
   g.fillText(`${new Date(hunt.startedAt * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · Every star claimed on Stellar · Yonder`, W / 2, 1520, W - 200);

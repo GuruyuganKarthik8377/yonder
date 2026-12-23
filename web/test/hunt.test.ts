@@ -9,7 +9,7 @@ import { Galaxy } from "yonder-kit/galaxy";
 import { keyAt, lockFor, opens, sign } from "yonder-kit/hunt";
 import { REFUSALS, Refusal } from "../src/chain.ts";
 import type { Hunter, Rules } from "../src/chain.ts";
-import { atlas, constellation, finders, homes, results } from "../src/crew.ts";
+import { atlas, constellation, drawing, finders, homes, meetings, results, strangers } from "../src/crew.ts";
 import { Rehearsal } from "../src/rehearsal.ts";
 import { nicknamed, tidyNickname, tidy, titled } from "../src/words.ts";
 
@@ -71,7 +71,7 @@ test("a hunt from the clue to the constellation", async () => {
   const end = (await chain.snapshot(id))!;
   assert.equal(await opens(terms, end.hunt.lock, end.revealed!.x, end.revealed!.y), true);
   assert.deepEqual(finders(end.crew).map((p) => p.nickname), ["Ana", "Ben"]);
-  assert.deepEqual(results(end.crew), { joined: 3, settled: 3, found: 2, settling: 10, typical: 130 });
+  assert.deepEqual(results(end.crew), { joined: 3, settled: 3, found: 2, settling: 10, typical: 130, meetings: 0, mixed: 0 });
   assert.equal(constellation(end.crew.map((p) => p.home!)).length, 2);
   mock.timers.reset();
 });
@@ -98,6 +98,35 @@ test("the stand-in refuses what the contract refuses", async () => {
   assert.deepEqual([...(await chain.claimed([stars[0], stars[1]]))], [`${stars[0].x},${stars[0].y}`]);
 });
 
+test("two people who meet join their stars, once, with a fresh code", async () => {
+  const { chain, id, stars } = await world(), [ana, ben, cem] = [0, 0, 0].map(() => Keypair.random());
+  for (const [i, p] of [ana, ben, cem].entries()) await chain.join(p, id, "ABC"[i]);
+  await chain.settle(ana, id, stars[0]);
+  await assert.rejects(chain.meet(ben, id, await chain.invite(ana, id)), refused(23));
+  await chain.settle(ben, id, stars[1]);
+  await chain.settle(cem, id, stars[2]);
+
+  const code = await chain.invite(ana, id);
+  await assert.rejects(chain.meet(ana, id, code), refused(24));
+  await assert.rejects(chain.meet(Keypair.random(), id, code), refused(10));
+  await chain.meet(ben, id, code);
+  await assert.rejects(chain.meet(cem, id, code), (e) => e instanceof Refusal && /used/.test(e.message));
+  await assert.rejects(chain.meet(ana, id, await chain.invite(ben, id)), refused(22)); // the other way round
+  const old = await chain.invite(cem, id);
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + 130_000 });
+  await assert.rejects(chain.meet(ana, id, old), (e) => e instanceof Refusal && /run out/.test(e.message));
+  mock.timers.reset();
+
+  const { crew } = (await chain.snapshot(id))!, centre = stars[0], me = crew[0] as Hunter & { home: { x: number; y: number } };
+  assert.deepEqual(meetings(crew).map((m) => m.map((p) => p.nickname)), [["A", "B"]]);
+  assert.deepEqual([results(crew).meetings, results(crew).mixed], [1, 2]);
+  assert.deepEqual(strangers(crew, me, centre).map((p) => p.nickname), ["C"]);
+  const { bright, faint } = drawing(crew, centre);
+  assert.deepEqual(bright, [[crew[0].home, crew[1].home]]);
+  assert.equal(faint.length, 1); // C is still joined to the rest
+  assert.equal(drawing(crew.map((p) => ({ ...p, met: [] })), centre).bright.length, 2);
+});
+
 test("every refusal in the contract has words for a player", () => {
   const source = readFileSync(new URL("../../contracts/yonder/src/error.rs", import.meta.url), "utf8");
   const codes = [...source.matchAll(/^\s+\w+ = (\d+),/gm)].map((m) => Number(m[1]));
@@ -112,6 +141,8 @@ test("a constellation reaches every star with the shortest lines", () => {
   const lines = constellation([...row, row[0]]); // the same star twice counts once
   assert.equal(lines.length, 3);
   assert.equal(lines.reduce((n, [a, b]) => n + Math.abs(a.x - b.x), 0), 30);
+  const rest = constellation(row, [[row[0], row[1]]]); // the ends have met, so one of the lines between is not needed
+  assert.equal(rest.length, 2);
 });
 
 test("a home stays when its owner claims another star, and says where it was won", async () => {
@@ -159,5 +190,5 @@ test("a nickname is made to fit the contract's rule before anything is sent", ()
 });
 
 test("results count only what happened", () => {
-  assert.deepEqual(results([]), { joined: 0, settled: 0, found: 0, settling: null, typical: null });
+  assert.deepEqual(results([]), { joined: 0, settled: 0, found: 0, settling: null, typical: null, meetings: 0, mixed: 0 });
 });

@@ -4,11 +4,11 @@ import type { Hunter, Snapshot } from "./chain.ts";
 import { Refusal, spot } from "./chain.ts";
 import { now } from "./clock.ts";
 import type { Helm } from "./helm.ts";
-import { constellation, finders, homes as homesOf, results } from "./crew.ts";
+import { drawing, finders, homes as homesOf, meetings, results } from "./crew.ts";
 import { follow } from "./follow.ts";
 import { pageUrl, patch } from "./live.ts";
 import { savePoster } from "./poster.ts";
-import { beaconSound, tick as click } from "./audio.ts";
+import { beaconSound, meetSound, tick as click } from "./audio.ts";
 import { fullScreen, stayAwake } from "./device.ts";
 import { card, wash } from "./show.ts";
 import { clockText, h, nth, plural, xlm } from "./ui.ts";
@@ -69,12 +69,18 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
       if (seen && p.home && !old?.home) say(`${p.nickname} claimed ${names.get(spot(p.home)) ?? "a star"}`, "claim");
       if (seen && p.place && !old?.place) say(`${p.nickname} found the hidden star!`, "win"), flares.push(p);
     }
+    const pair = ([a, b]: Hunter[]) => `${a.address} ${b.address}`, met = meetings(live.crew), before = new Set(seen ? meetings(seen.crew).map(pair) : []);
+    const fresh = seen ? met.filter((m) => !before.has(pair(m))) : [];
+    for (const [a, b] of fresh) say(`${a.nickname} met ${b.nickname}`, "claim");
+    if (fresh.length) meetSound();
+    if (!over()) sea.join(met.length ? drawing(live.crew, sector.centre).bright : []);
     if (seen && live.hints.length > seen.hints.length) say("A new hint has arrived", "claim");
     flares.sort((a, b) => a.place - b.place).forEach((p, i) => setTimeout(() => flare(p), i * 2500));
     sea.tag(live.crew.filter((p) => p.home).map((p) => ship(p, !!seen && !was.get(p.address)?.home)));
-    help.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)));
     const r = results(live.crew);
-    tally.textContent = `${plural(r.joined, "explorer")} aboard · ${plural(r.settled, "star")} claimed · ${r.found} of ${plural(live.hunt.places, "prize")} won`;
+    help.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)),
+      ...(r.settled > 1 && live.hints.length < 3 && !over() ? [h("p.tip", {}, "Got a star? Tap ", h("b", {}, "Meet someone"), " and scan a neighbour's phone. A line will join your two stars.")] : []));
+    tally.textContent = `${plural(r.joined, "explorer")} aboard · ${plural(r.settled, "star")} claimed · ${r.meetings ? `${plural(r.meetings, "meeting")} · ` : ""}${r.found} of ${plural(live.hunt.places, "prize")} won`;
     const news = seen && !seen.revealed && live.revealed;
     seen = live;
     if (over()) finale();
@@ -99,17 +105,18 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
     if (!finished) {
       finished = true;
       sea.light(homes);
-      sea.join(constellation(homes));
       sea.drifting = false;
       sea.inset(innerHeight * 0.3);
       stage.setFloor(innerHeight * 0.3);
       sea.frame(homes);
     }
+    const { bright, faint } = drawing(live.crew, sector.centre);
+    sea.join(bright, faint);
     end.hidden = false;
     end.replaceChildren(
       h("small", {}, "Your constellation"),
-      h("h2", {}, homes.length ? `${plural(homes.length, "star")}, claimed by this room` : "No stars were claimed"),
-      h("p", {}, [winners.length ? `Found by ${winners.map((p) => p.nickname).join(", ")}` : "Nobody found the hidden star", live.revealed && `It was ${names.get(spot(live.revealed)) ?? spot(live.revealed)}`, r.found > 1 && `${clockText(r.typical!)} to find it, typically`].filter(Boolean).join(" · ")),
+      h("h2", {}, homes.length ? `${plural(homes.length, "star")}${r.meetings ? ` and ${plural(r.meetings, "meeting")}, made` : ", claimed"} by this room` : "No stars were claimed"),
+      h("p", {}, [winners.length ? `Found by ${winners.map((p) => p.nickname).join(", ")}` : "Nobody found the hidden star", live.revealed && `It was ${names.get(spot(live.revealed)) ?? spot(live.revealed)}`, r.found > 1 && `${clockText(r.typical!)} to find it, typically`, r.meetings > 0 && "Bright lines join people who met"].filter(Boolean).join(" · ")),
       ...(homes.length ? [h("div.row", {}, h("button.contact-button", { onclick: () => void savePoster(live, sector) }, "Save the poster"), h("a", { href: `#/report/${id}` }, "The full report"), live.hunt.listed && h("a", { href: "#/events" }, "The map of events"))] : []));
   }
 

@@ -257,6 +257,24 @@ export function beaconSound() {
   });
 }
 
+/** Two notes that settle into one chord: two stars joined. */
+export function meetSound() {
+  if (!ctx) return;
+  const c = ctx, t = c.currentTime;
+  [[392, 440], [587.33, 554.37]].forEach(([from, to], i) => {
+    const o = c.createOscillator(), g = c.createGain(), s = t + i * 0.16;
+    o.type = "sine";
+    o.frequency.setValueAtTime(from, s);
+    o.frequency.exponentialRampToValueAtTime(to, s + 0.7);
+    g.gain.setValueAtTime(0, s);
+    g.gain.linearRampToValueAtTime(0.12, s + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, s + 2);
+    o.connect(g).connect(master);
+    o.start(s);
+    o.stop(s + 2.1);
+  });
+}
+
 export function tick() {
   if (!ctx) return;
   const c = ctx, t = c.currentTime;

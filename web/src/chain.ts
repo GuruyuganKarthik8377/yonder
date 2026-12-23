@@ -44,6 +44,8 @@ export interface Hunter {
   /** The star they claimed here, and when. */
   home: Place | null;
   settledAt: number;
+  /** The home stars of the people they met here, in the order they met. */
+  met: Place[];
 }
 
 /** Everything about a hunt, read in one go. */
@@ -128,6 +130,11 @@ export interface Chain {
   dedicate(pilot: Keypair, star: Place, to: string): Promise<Receipt>;
   /** Gives a star's record its full life on Stellar again. Anyone may. */
   relight(payer: Keypair, star: Place): Promise<Receipt>;
+  /** A code to show someone you meet: signed now, good for one meeting, and for
+   *  about two minutes. */
+  invite(player: Keypair, hunt: number): Promise<string>;
+  /** Joins your home star to that of whoever showed you a code. */
+  meet(player: Keypair, hunt: number, code: string): Promise<Receipt>;
   solve(player: Keypair, hunt: number, signature: Uint8Array): Promise<Receipt & { place: number }>;
   hint(organiser: Keypair, hunt: number, text: string): Promise<Receipt>;
   reveal(organiser: Keypair, hunt: number, star: Place): Promise<Receipt>;
@@ -161,7 +168,14 @@ export const REFUSALS: Record<number, string> = {
   19: "Only its discoverer can dedicate a star.",
   20: "This star is already dedicated.",
   21: "You already have a home star in this hunt.",
+  22: "You two have already met.",
+  23: "You both need a home star before you can meet.",
+  24: "That is your own code. Ask someone else to scan it.",
 };
+
+/** What Stellar itself refuses about a code, before the contract is asked. */
+export const USED_CODE = "That code has been used. Ask for a new one: it changes by itself.";
+export const OLD_CODE = "That code has run out. Ask for a new one: it changes by itself.";
 
 /** An error whose message is fit to show as it is. */
 export class Refusal extends Error {

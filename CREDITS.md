@@ -8,6 +8,7 @@ and styling) is by Harihara Srinivas T, first made for the Gno.land version of Y
 | three.js | MIT | https://github.com/mrdoob/three.js |
 | Stellar SDKs (`soroban-sdk`, `@stellar/stellar-sdk`) | Apache-2.0 | https://github.com/stellar |
 | node-qrcode | MIT | https://github.com/soldair/node-qrcode |
+| jsQR, which reads the codes people show each other | Apache-2.0 | https://github.com/cozmo/jsQR |
 | Vite | MIT | https://github.com/vitejs/vite |
 | TypeScript | Apache-2.0 | https://github.com/microsoft/TypeScript |
 | Jost, the font (packaged by Fontsource) | SIL OFL 1.1 | https://github.com/indestructible-type/Jost |

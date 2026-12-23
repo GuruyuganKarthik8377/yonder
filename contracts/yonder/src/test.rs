@@ -2,9 +2,10 @@ use std::string::ToString;
 
 use ed25519_dalek::{Signer, SigningKey};
 use soroban_sdk::testutils::{storage::Persistent as _, Address as _, Events as _, Ledger as _};
+use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::xdr::ToXdr;
-use soroban_sdk::{Address, BytesN, Env, String};
+use soroban_sdk::{Address, BytesN, Env, IntoVal, String, Val};
 
 use crate::store::Key;
 use crate::{Error, NewHunt, Pilot, Place, Yonder, YonderClient, PAGE};
@@ -731,6 +732,96 @@ fn an_organiser_can_help_while_the_hunt_runs() {
     assert_eq!(nowhere, Err(Ok(Error::NoHunt)));
 }
 
+/// A player with the star at `(x, 3)` as their home.
+fn at_home(w: &World, hunt: u32, nickname: &str, x: i32) -> Address {
+    let player = w.joined(hunt, nickname);
+    w.yonder.settle(&hunt, &player, &x, &3);
+    player
+}
+
+#[test]
+fn two_people_who_meet_join_their_stars() {
+    let w = World::new();
+    let id = w.hunt();
+    let (ana, ben) = (at_home(&w, id, "Ana", 1), at_home(&w, id, "Ben", 21));
+    let chi = at_home(&w, id, "Chi", star_after(21));
+    w.yonder.meet(&id, &ana, &ben);
+    w.yonder.meet(&id, &chi, &ana);
+
+    let star = |x| w.yonder.token_id(&x, &3);
+    let met: std::vec::Vec<std::vec::Vec<u64>> = w
+        .yonder
+        .players(&id, &0, &PAGE)
+        .iter()
+        .map(|p| p.met.iter().collect())
+        .collect();
+    let chis = star(star_after(21));
+    assert_eq!(
+        met,
+        [
+            std::vec![star(21), chis],
+            std::vec![star(1)],
+            std::vec![star(1)]
+        ]
+    );
+}
+
+/// The next star along the row `y = 3`.
+fn star_after(x: i32) -> i32 {
+    (x + 1..).find(|x| cosmos::exists((*x).into(), 3)).unwrap()
+}
+
+#[test]
+fn meeting_has_rules() {
+    let w = World::new();
+    let id = w.hunt();
+    let (ana, ben) = (at_home(&w, id, "Ana", 1), at_home(&w, id, "Ben", 21));
+    let (dee, nobody) = (w.joined(id, "Dee"), Address::generate(&w.env));
+    let refused = |a, b, why| assert_eq!(w.yonder.try_meet(&id, a, b), Err(Ok(why)));
+    refused(&ana, &ana, Error::OnlyYou);
+    refused(&ana, &nobody, Error::NotJoined);
+    refused(&nobody, &ana, Error::NotJoined);
+    refused(&ana, &dee, Error::NoHomeStar);
+    refused(&dee, &ana, Error::NoHomeStar);
+    w.yonder.meet(&id, &ana, &ben);
+    refused(&ana, &ben, Error::AlreadyMet);
+    refused(&ben, &ana, Error::AlreadyMet); // the same meeting, the other way round
+    assert_eq!(w.yonder.try_meet(&9, &ana, &ben), Err(Ok(Error::NoHunt)));
+    w.wait(HOUR);
+    refused(&dee, &ben, Error::HuntOver);
+}
+
+/// The first person signs for the hunt alone, the second for the whole call.
+#[test]
+fn both_people_must_agree_to_meet() {
+    let w = World::new();
+    let (id, other) = (w.hunt(), w.hunt());
+    let (ana, ben) = (at_home(&w, id, "Ana", 1), at_home(&w, id, "Ben", 21));
+    let whole = (id, ana.clone(), ben.clone()).into_val(&w.env);
+    let signed = |args: &soroban_sdk::Vec<Val>| MockAuthInvoke {
+        contract: &w.yonder.address,
+        fn_name: "meet",
+        args: args.clone(),
+        sub_invokes: &[],
+    };
+    let tried = |by_ana: Option<u32>, by_ben: bool| {
+        let calls = [
+            by_ana.map(|hunt| (&ana, signed(&(hunt,).into_val(&w.env)))),
+            by_ben.then(|| (&ben, signed(&whole))),
+        ];
+        let auths: std::vec::Vec<MockAuth> = calls
+            .iter()
+            .flatten()
+            .map(|(address, invoke)| MockAuth { address, invoke })
+            .collect();
+        w.yonder.mock_auths(&auths).try_meet(&id, &ana, &ben)
+    };
+    assert!(tried(Some(id), false).is_err());
+    assert!(tried(None, true).is_err());
+    assert!(tried(Some(other), true).is_err()); // a code from another hunt
+    assert_eq!(tried(Some(id), true), Ok(Ok(())));
+}
+
 #[test]
 fn hunts_do_not_share_money() {
     let w = World::new();
@@ -948,6 +1039,9 @@ fn cost_of_each_call() {
     used("token_uri, from an event");
     w.yonder.hint(&id, &w.text("A comet is falling towards it"));
     used("hint");
+    let ben = at_home(&w, id, "Ben", star_after(3_000));
+    w.yonder.meet(&id, &ana, &ben);
+    used("meet");
     let answer = w.sign(&w.key, id, &ana);
     w.yonder.solve(&id, &ana, &answer);
     used("solve");

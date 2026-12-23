@@ -17,10 +17,17 @@
 //!
 //! What it cannot stop: a finder telling a friend, one person playing with
 //! several accounts, or an organiser winning their own hunt.
+//!
+//! Two players who meet can join their home stars. Both have to agree, but only
+//! one sends anything. The first signs "I will meet someone in this hunt" and
+//! shows it as a code. Whoever scans the code adds their own signature, and both
+//! reach the contract in one call. Stellar itself sees to it that the first
+//! signature works once and soon runs out. It cannot see whether the two are in
+//! the same room: a code can be photographed and sent on while it lasts.
 
 use soroban_sdk::{
     contractevent, contracttype, symbol_short, token::TokenClient, xdr::ToXdr, Address, Bytes,
-    BytesN, Env, String, Vec,
+    BytesN, Env, IntoVal, String, Vec,
 };
 
 use crate::certificate;
@@ -109,6 +116,9 @@ pub struct Player {
     pub place: u32,
     /// When they found the star; 0 while still looking.
     pub solved_at: u64,
+    /// The home stars of the people they met here, as certificate ids, in the
+    /// order they met. Each meeting is in both people's records.
+    pub met: Vec<u64>,
 }
 
 #[contractevent]
@@ -123,6 +133,14 @@ pub struct Joined {
     #[topic]
     pub hunt_id: u32,
     pub player: Address,
+}
+
+#[contractevent]
+pub struct Met {
+    #[topic]
+    pub hunt_id: u32,
+    pub a: Address,
+    pub b: Address,
 }
 
 #[contractevent]
@@ -223,6 +241,7 @@ pub fn join(env: &Env, id: u32, player: Address, nickname: String) -> Result<(),
         settled_at: 0,
         place: 0,
         solved_at: 0,
+        met: Vec::new(env),
     };
     store::set(env, &key, &row);
     let mut crew = crew(env, id);
@@ -251,6 +270,30 @@ pub fn settle(env: &Env, id: u32, player: Address, x: i32, y: i32) -> Result<Cla
     row.settled_at = claim.at;
     store::set(env, &key, &row);
     Ok(claim)
+}
+
+pub fn meet(env: &Env, id: u32, a: Address, b: Address) -> Result<(), Error> {
+    if a == b {
+        return Err(Error::OnlyYou);
+    }
+    // `a` signed before knowing who would come, so only for the hunt.
+    a.require_auth_for_args((id,).into_val(env));
+    b.require_auth();
+    open(env, id)?;
+    let (a_key, b_key) = (Key::Player(id, a.clone()), Key::Player(id, b.clone()));
+    let mut a_row: Player = store::get(env, &a_key).ok_or(Error::NotJoined)?;
+    let mut b_row: Player = store::get(env, &b_key).ok_or(Error::NotJoined)?;
+    let a_star = a_row.home.ok_or(Error::NoHomeStar)?;
+    let b_star = b_row.home.ok_or(Error::NoHomeStar)?;
+    if a_row.met.contains(b_star) {
+        return Err(Error::AlreadyMet);
+    }
+    a_row.met.push_back(b_star);
+    b_row.met.push_back(a_star);
+    store::set(env, &a_key, &a_row);
+    store::set(env, &b_key, &b_row);
+    Met { hunt_id: id, a, b }.publish(env);
+    Ok(())
 }
 
 pub fn solve(env: &Env, id: u32, player: Address, signature: BytesN<64>) -> Result<u32, Error> {

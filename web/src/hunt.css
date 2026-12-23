@@ -99,6 +99,20 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 #tags .aim::before { content: ""; position: absolute; width: 26px; height: 26px; margin: -14px; border: 1.5px solid var(--gold); border-radius: 50%; box-shadow: 0 0 14px rgba(255, 190, 90, 0.6); }
 #tags .aim b { left: 21px; } #tags .left.aim b { left: auto; right: 21px; }
 
+/* ---------- meeting someone ---------- */
+.hunt .code { display: grid; place-items: center; justify-self: center; width: min(100%, 17rem, 38dvh); aspect-ratio: 1; border: 1px solid var(--hair); color: var(--soft); }
+.hunt .code :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; }
+.hunt .code img:not([src]) { visibility: hidden; }
+.hunt .quest strong { color: var(--gold); font-weight: 400; }
+@media (max-width: 760px) { .hunt .sheet[data-stage="meet"] { max-height: 82dvh; } }
+/* a phone on its side: the code beside the words */
+@media (max-height: 520px) {
+  .hunt .sheet[data-stage="meet"] { max-height: calc(100dvh - 84px); }
+  .hunt .sheet[data-stage="meet"]:has(.code) { grid-template-columns: auto minmax(0, 1fr); align-content: safe center; column-gap: 20px; row-gap: 8px; width: min(38rem, 100vw - 24px); left: 12px; bottom: 8px; padding: 12px; }
+  .hunt .sheet[data-stage="meet"] .code { grid-area: 1 / 1 / span 7; width: calc(100dvh - 124px); }
+  .hunt .sheet[data-stage="meet"] > :not(.code) { grid-column: 2; }
+}
+
 /* ---------- the organiser ---------- */
 .hunt .panel { position: absolute; left: 24px; top: 84px; bottom: 24px; width: min(33rem, 100vw - 48px); display: grid; align-content: start; gap: 18px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; background: var(--glass); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid var(--hair); scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
 .panel--run { width: min(38rem, 100vw - 48px); }
@@ -143,6 +157,7 @@ body.hunting--screen .vignette { z-index: 2; background: linear-gradient(90deg, 
 .hunt .brief h1 { font-size: clamp(2rem, 3.6vw, 4.4rem); font-weight: 200; }
 .hunt .brief .clue { font-size: clamp(1.1rem, 1.7vw, 2rem); }
 .hunt .brief .hint { font-size: clamp(1rem, 1.45vw, 1.7rem); }
+.hunt .brief .tip { color: var(--soft); font-size: clamp(0.95rem, 1.3vw, 1.5rem); } .hunt .tip b { color: var(--gold); font-weight: 400; }
 .hunt .scan { position: absolute; right: 2.6vw; top: 4vh; display: grid; justify-items: center; gap: 0.6vh; font-size: clamp(1rem, 1.3vw, 1.5rem); }
 .hunt .scan .qr { width: min(17vw, 34vh); height: auto; }
 .hunt .scan .clock { font-size: clamp(2.4rem, 4.8vw, 5.6rem); font-weight: 200; line-height: 1; }
@@ -195,6 +210,7 @@ body:has(.hunt.unveiling) .vignette { opacity: 0; }
 .hunt .report h1 { margin-top: 6px; font-size: 32px; font-weight: 200; overflow-wrap: anywhere; }
 .hunt .report header p:last-child { margin-top: 6px; color: var(--soft); }
 .figures { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 14px; margin: 0; padding: 14px 0; border-block: 1px solid var(--hair); }
+.figures:has(:nth-child(5)) { grid-template-columns: repeat(3, auto); }
 .figures div { display: grid; align-content: start; }
 .figures dd { margin: 0; color: var(--gold); font-size: 30px; font-weight: 200; line-height: 1.1; white-space: nowrap; }
 .figures dt { color: var(--soft); font-size: 13px; }
