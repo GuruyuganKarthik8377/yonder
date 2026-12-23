@@ -1,7 +1,10 @@
 // The journey: the title, the flight to a first star, and exploring from there.
-// Hunts have pages of their own (play.ts, organise.ts, screen.ts) on the same stage.
+// Hunts have pages of their own (play.ts, organise.ts, screen.ts) on the same stage,
+// and so does the Daily Star (daily.ts).
 import "./style.css";
 import "./hunt.css";
+import { patchFor, REACH } from "yonder-kit/clue";
+import { DAILY, dayAt, titleOf } from "yonder-kit/daily";
 import { points } from "yonder-kit/galaxy";
 import { initAudio, isMuted, setMuted, tick, warpSound } from "./audio.ts";
 import { pngOf } from "./certificate.ts";
@@ -10,6 +13,7 @@ import type { Chain, Discovery, News, Pilot, Place } from "./chain.ts";
 import { Clock } from "./clock.ts";
 import { CONTRACT, COORD_MAX, LEDGER_MS, NETWORK } from "./config.ts";
 import { cellOf, tidyName, type Cosmos, type Planet, type StarPoint, type System } from "./cosmos.ts";
+import { finished } from "./daybook.ts";
 import { tank } from "./fuel.ts";
 import { Helm } from "./helm.ts";
 import { openChain, openGalaxy } from "./live.ts";
@@ -18,7 +22,7 @@ import { ignite } from "./moments.ts";
 import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, OPENING, plain as spoken, type Line, planetLines, planetQuestion, QUESTIONS, SUPPLY_LINE, warpLine } from "./narration.ts";
 import { asTold, differences, rows, type Row } from "./proof.ts";
 import type { Stage } from "./scene.ts";
-import { funded, guest, hasGuest, markFunded } from "./session.ts";
+import { account, daybook, guest, hasGuest } from "./session.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 
@@ -743,6 +747,8 @@ async function latestDiscovery() {
   try {
     const [d] = await (await chain()).news(0.5), star = d && cosmos.systemAt(d.x, d.y);
     if (!star) return;
+    const { x, y } = await patchFor(DAILY, titleOf(dayAt(clock.unix())));
+    if (Math.max(Math.abs(star.x - x), Math.abs(star.y - y)) <= REACH) return; // it could give away today's hidden star
     $("olDisco").textContent = star.name;
     $("olDiscoSub").textContent = `by ${d.pilot === myAddress() ? "you" : short(d.pilot)} · ledger ${fmt(d.ledger)}`;
     $("olDiscoCell").hidden = false;
@@ -864,21 +870,11 @@ async function record(work: (c: Chain, say: (doing: string) => void) => Promise<
   mine.pending = undefined;
   void refreshDiscovery();
 }
-/** A guest account with test money in it, made on the first need. */
-async function account(c: Chain, say: (doing: string) => void) {
-  const key = guest();
-  if (!funded(key.publicKey())) {
-    say("Making your Stellar account");
-    await c.fund(key.publicKey());
-    markFunded(key.publicKey());
-    updateWallet();
-  }
-  return key;
-}
 const claim = () => record(async (c, say) => {
   const s = sys!;
   const receipt = await ignite(stage, async () => {
     const key = await account(c, say);
+    updateWallet();
     say("Writing your name on it");
     return c.claim(key, s);
   });
@@ -894,6 +890,7 @@ const relight = () => record(async (c, say) => {
   const s = sys!;
   await ignite(stage, async () => {
     const key = await account(c, say);
+    updateWallet();
     say("Relighting its beacon");
     return c.relight(key, s);
   });
@@ -953,6 +950,7 @@ async function walletClick() {
 function howModal() {
   openModal("How to play", `<p><b>Explore.</b> Scroll or press the down arrow to travel. At a star, fly the lander, visit its planets, or claim it: the first to claim a star is its discoverer for good.</p>
     <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once.</p>
+    <p><b>Come back.</b> Every day one star is hidden for the whole world to find, in six jumps. <a class="log__link" href="#/daily">Play the Daily Star</a></p>
     <p class="note">It all runs on ${NETWORK.name}, where money is free and has no value.</p>
     <div class="log__actions"><a class="contact-button" href="#/organise">Host a star hunt</a><button class="log__link" data-act="joinhunt">Join a hunt</button></div>`);
 }
@@ -1205,12 +1203,12 @@ function bindJourney() {
 /** Back to the title, from anywhere. */
 const home = () => (history.replaceState(null, "", location.pathname + location.search), location.reload());
 
-const HUNT = /^#\/(play|organise|run|screen)(?:\/(\d{1,9}))?$/;
+const HUNT = /^#\/(play|organise|run|screen|daily)(?:\/(\d{1,9}))?$/;
 /** A hunt's pages take the stage instead of the journey. */
 async function hunt(page: string, id: number) {
   document.body.classList.add("hunting", `hunting--${page}`);
   if (page === "play" && localStorage.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
-  const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen) };
+  const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily) };
   const root = $("hunt");
   try {
     const [show, c] = await Promise.all([pages[page as keyof typeof pages](), openChain(cosmos)]);
@@ -1250,11 +1248,13 @@ async function boot() {
   stage.showHorizon(target.star.color);
   bind();
   tickSim();
-  if (route) return hunt(route[1], Number(route[2]));
+  const today = dayAt(clock.unix());
+  if (route) return hunt(route[1], route[1] === "daily" ? Math.min(Number(route[2]) || today, today) : Number(route[2]));
 
   buildJourney();
   bindJourney();
   showTarget();
+  $("dailyLink").textContent = finished(daybook()[today]) ? `Daily Star ${today}, played` : `Play Daily Star ${today}`;
   $("olRoll").onclick = () => (tick(), (target = randomTarget()), showTarget());
   void latestDiscovery();
   updateWallet();

@@ -71,6 +71,18 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
   .hunt .certificate .adrift { --tall: 25dvh; }
 }
 
+/* ---------- the Daily Star ---------- */
+.hunt .pips { display: flex; gap: 10px; font-size: 21px; line-height: 1; }
+.hunt .pips span { display: grid; place-items: center; width: 1.2em; height: 1.2em; }
+.hunt .pips i { width: 0.62em; height: 0.62em; border: 1px solid var(--soft); border-radius: 50%; }
+.hunt :is(.pips, .heard li:first-child i) { filter: brightness(1.5); }
+.hunt .heard { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.hunt .heard li { display: flex; gap: 12px; }
+.hunt .heard i { flex: none; width: 1.4em; color: var(--gold); font-style: normal; text-align: center; }
+#tags .aim { color: var(--gold); }
+#tags .aim::before { content: ""; position: absolute; width: 26px; height: 26px; margin: -14px; border: 1.5px solid var(--gold); border-radius: 50%; box-shadow: 0 0 14px rgba(255, 190, 90, 0.6); }
+#tags .aim b { left: 21px; } #tags .left.aim b { left: auto; right: 21px; }
+
 /* ---------- the organiser ---------- */
 .hunt .panel { position: absolute; left: 24px; top: 84px; bottom: 24px; width: min(33rem, 100vw - 48px); display: grid; align-content: start; gap: 18px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; background: var(--glass); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid var(--hair); scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
 .panel--run { width: min(38rem, 100vw - 48px); }

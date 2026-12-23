@@ -116,6 +116,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .opening__live #olMap { width: 250px; padding-left: 10px; overflow: visible; }
 .opening__live .zonemap { margin-top: 8px; }
 .opening__roll { margin-top: 8px; padding: 4px 0; color: #ffe3bd; text-decoration: underline; text-decoration-color: rgba(255, 214, 160, 0.4); text-underline-offset: 0.35em; pointer-events: auto; }
+#dailyLink { color: #ffce8f; }
 .opening__roll:hover { color: #fff; text-decoration-color: currentColor; }
 .opening__start .opening__host { margin-left: 1.2em; padding: 1.3em 2em; font-size: clamp(13px, 1vw, 16px); letter-spacing: 0.24em; pointer-events: auto; text-decoration: none; }
 .opening__more { display: flex; justify-content: center; gap: 2.4em; margin-top: 10px; font: 400 15px/1.4 var(--para); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
@@ -336,7 +337,9 @@ body:has(.log--dialog[open] .adrift) :is(#log, #dossier, #shipHint, #labels, #cu
   .opening__header { bottom: 84px; padding: 0 16px; }
   .opening__line { gap: 0.9em; letter-spacing: 0.4em; text-indent: 0.4em; white-space: nowrap; }
   .opening__live { display: none; } /* the title and its buttons need the room */
-  .opening__more { gap: 1.6em; margin-top: 16px; }
+  .opening__more { flex-wrap: wrap; gap: 0 1.6em; margin-top: 12px; }
+  #dailyLink { flex-basis: 100%; }
+  #walletBtn { padding-inline: 0.9em; letter-spacing: 0.08em; }
   .ship-hint, #coordTxt, #timeCtl { display: none !important; } /* the star's own links offer the lander */
   .site-footer__link { white-space: nowrap; }
   .brand { height: 36px; top: 16px; left: 16px; gap: 9px; }

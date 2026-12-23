@@ -2,7 +2,8 @@
 // organises. Everything is for the test network, where nothing has value.
 import { Keypair } from "@stellar/stellar-sdk";
 import type { Fact } from "yonder-kit/clue";
-import type { Place } from "./chain.ts";
+import type { Chain, Place } from "./chain.ts";
+import type { Daybook, Entry } from "./daybook.ts";
 
 const read = <T>(key: string): T | null => {
   try {
@@ -29,6 +30,16 @@ export const guest = (): Keypair => key(`yonder ${as} key`);
 /** Whether an account has been given its test money. */
 export const funded = (address: string) => !!read<string[]>("yonder funded accounts")?.includes(address);
 export const markFunded = (address: string) => write("yonder funded accounts", [...new Set([...(read<string[]>("yonder funded accounts") ?? []), address])]);
+/** The guest's key, once its account has test money in it. */
+export async function account(chain: Chain, say: (doing: string) => void): Promise<Keypair> {
+  const key = guest(), address = key.publicKey();
+  if (!funded(address)) {
+    say("Making your Stellar account");
+    await chain.fund(address);
+    markFunded(address);
+  }
+  return key;
+}
 export const organiser = (): Keypair => key("yonder organiser key");
 
 export interface Secret {
@@ -42,3 +53,7 @@ export const keepSecret = (contract: string, hunt: number, secret: Secret) => wr
 /** The stars a guest has ruled out in a hunt, as "x,y". */
 export const ruledOut = (contract: string, hunt: number) => new Set(read<string[]>(`yonder ${as} ruled out ${contract} ${hunt}`) ?? []);
 export const ruleOut = (contract: string, hunt: number, spots: Set<string>) => write(`yonder ${as} ruled out ${contract} ${hunt}`, [...spots]);
+
+/** The Daily Stars this guest has played. */
+export const daybook = (): Daybook => read<Daybook>(`yonder ${as} daily`) ?? {};
+export const keepDay = (day: number, entry: Entry) => write(`yonder ${as} daily`, { ...daybook(), [day]: entry });

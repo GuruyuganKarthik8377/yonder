@@ -45,6 +45,11 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
     contract work out the same star, and compares every value with the browser's.
   - **Hunt**, on a phone. Join with a nickname, claim a home star, then match the clue until only
     the stars that fit are lit. Fly from one to the next and search until one opens.
+  - **The Daily Star.** One hidden star a day, the same for everybody, and six jumps to find it.
+    Every star you reach says whether the hidden one is hotter or cooler, has more worlds or fewer,
+    and how near it is. Share the result without giving the star away. Stellar's clock decides
+    which day it is, and the first to claim the day's star is its discoverer for good. Missing a
+    day costs nothing.
   - **Host.** Write the clue by ticking facts, with a count of how many stars fit it, so that it is
     neither too easy nor hopeless. Send hints while the hunt runs.
   - **The big screen** shows ships arriving, stars claimed and prizes won as they happen. At the
@@ -63,6 +68,8 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
 | <img src="docs/screens/claim.jpg" width="300" alt="A star claimed on a phone"> | <img src="docs/screens/win.jpg" width="300" alt="A prize won on a phone"> |
 | --- | --- |
 | A star claimed: its beacon fires only once Stellar has saved it | A hidden star found, and the prize paid |
+| <img src="docs/screens/daily-sky.jpg" width="300" alt="The Daily Star after one jump"> | <img src="docs/screens/daily-signal.jpg" width="300" alt="What a jump tells you"> |
+| The Daily Star after one jump: it is between the two circles | What a jump tells you |
 
 The names in these pictures are test accounts we made, not real players.
 
@@ -90,6 +97,13 @@ What this does not stop: a finder telling a friend, one person playing with seve
 an organiser winning their own hunt, or an organiser setting a lock that no star opens (the
 prizes then go back to them at the end, and the missing or false reveal shows it). Use small
 prizes.
+
+## The Daily Star is for fun
+
+A day's star follows from the date alone, so it needs no server, and anyone who reads the code can
+work it out. That is why it has no prize. Which days you have played is kept only in your browser.
+We had simulated players try 150 days: tapping any star that is still lit won about three days in
+four, and careful play about six in seven.
 
 ## Run the tests
 

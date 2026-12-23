@@ -19,7 +19,7 @@ void main() {
   vec4 at = modelViewMatrix * vec4(position, 1.0);
   float twinkle = 0.85 + 0.15 * sin(time * (0.6 + seed) + seed * 40.0);
   float pulse = lit > 1.5 ? 1.25 + 0.3 * sin(time * 3.0 + seed * 6.0) : 1.0;
-  vTint = tint * (lit < 0.5 ? 0.13 : lit < 1.5 ? 0.6 * twinkle : 1.25);
+  vTint = tint * (lit < 0.5 ? 0.13 : lit < 1.5 ? 0.6 * lit * twinkle : 1.25);
   gl_PointSize = clamp(scale * size * pulse * (lit > 1.5 ? 2.3 : 1.0) / -at.z, lit > 1.5 ? 9.0 : 1.4, 90.0);
   gl_Position = projectionMatrix * at;
 }`;
@@ -61,6 +61,7 @@ export class Sea {
   #goal = { x: 0, y: 0, far: 250, turn: 0 };
   #tags: Tag[] = [];
   #lines: LineSegments2 | null = null;
+  #rings: LineSegments2 | null = null;
   #pairs = 0;
   #drawn = 0;
   #calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -115,13 +116,14 @@ export class Sea {
     this.#labels.hidden = !on;
   }
 
-  /** Lights up some stars and dims the rest; null shows them all alike. */
-  light(stars: Iterable<Place> | null) {
+  /** Lights up some stars and dims the rest; null shows them all alike.
+   *  `quietly`: they only keep their own light, for when there are thousands. */
+  light(stars: Iterable<Place> | null, quietly = false) {
     const lit = this.#lit.array as Float32Array;
     lit.fill(stars ? 0 : 1);
     if (stars) for (const s of stars) {
       const i = this.#index.get(spot(s));
-      if (i !== undefined) lit[i] = 2;
+      if (i !== undefined) lit[i] = quietly ? 1.45 : 2;
     }
     (this.#outside.array as Float32Array).fill(stars ? 0 : 1);
     this.#lit.needsUpdate = this.#outside.needsUpdate = true;
@@ -147,6 +149,21 @@ export class Sea {
     this.#lines.frustumCulled = false;
     this.#drawn = this.#calm ? pairs.length : 0;
     this.group.add(this.#lines);
+  }
+
+  /** Draws circles round stars, as far out as each radius. */
+  ring(circles: { at: Place; radius: number }[]) {
+    if (this.#rings) this.group.remove(this.#rings), this.#rings.geometry.dispose();
+    this.#rings = null;
+    if (!circles.length) return;
+    const sides = 120, along = (k: number, r: number) => [Math.cos((k / sides) * 2 * Math.PI) * r, Math.sin((k / sides) * 2 * Math.PI) * r];
+    const positions = circles.flatMap(({ at, radius }) => {
+      const c = this.#at(at);
+      return Array.from({ length: sides }, (_, k) => [k, k + 1].flatMap((j) => { const [x, y] = along(j, radius); return [c.x + x, c.y + y, 0]; })).flat();
+    });
+    this.#rings = new LineSegments2(new LineSegmentsGeometry().setPositions(positions), new LineMaterial({ color: 0x8fd8c8, linewidth: 1.4, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthTest: false }));
+    this.#rings.frustumCulled = false;
+    this.group.add(this.#rings);
   }
 
   fly(to: Place, far = 70) {

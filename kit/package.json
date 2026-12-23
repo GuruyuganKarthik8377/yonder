@@ -10,6 +10,7 @@
     "./hunt": "./src/hunt.ts",
     "./beacon": "./src/beacon.ts",
     "./clue": "./src/clue.ts",
+    "./daily": "./src/daily.ts",
     "./galaxy.wasm": "./galaxy.wasm"
   },
   "scripts": {
