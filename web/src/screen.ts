@@ -1,5 +1,6 @@
 // The big screen: the room's shared view of a hunt.
 import QRCode from "qrcode";
+import { pieces } from "yonder-kit/clue";
 import type { Hunter, Snapshot } from "./chain.ts";
 import { Refusal, spot } from "./chain.ts";
 import { now } from "./clock.ts";
@@ -7,6 +8,7 @@ import type { Helm } from "./helm.ts";
 import { drawing, finders, homes as homesOf, meetings, results } from "./crew.ts";
 import { follow } from "./follow.ts";
 import { pageUrl, patch } from "./live.ts";
+import { clockAt, open, openings, whole } from "./pieces.ts";
 import { savePoster } from "./poster.ts";
 import { beaconSound, meetSound, tick as click } from "./audio.ts";
 import { fullScreen, stayAwake } from "./device.ts";
@@ -22,10 +24,12 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
   const names = new Map(stars.map((s) => [spot(s), s.name]));
   const over = () => now() >= live.hunt.endsAt;
 
-  const clock = h("div.clock"), help = h("div"), news = h("ol.news", { ariaLive: "polite" }), tally = h("p.tally"), end = h("section.finale", { hidden: true });
+  /** The pieces, if the clue is a shared one, and how many everyone can see. */
+  const split = pieces(live.hunt.clue), shown = () => (split ? open(live.hunt, split.length, now()) : new Set<number>());
+  const clue = h("div.clue"), clock = h("div.clock"), help = h("div"), news = h("ol.news", { ariaLive: "polite" }), tally = h("p.tally"), end = h("section.finale", { hidden: true });
   const link = pageUrl(`play/${id}`);
   root.append(
-    h("section.brief", {}, h("h1", {}, live.hunt.title), h("p.clue", {}, live.hunt.clue), help),
+    h("section.brief", {}, h("h1", {}, live.hunt.title), clue, help),
     h("aside.scan", {}, clock, h("img.qr", { src: await QRCode.toDataURL(link, { margin: 1, width: 520 }), alt: "QR code to join" }), h("p", {}, "Scan to join"), h("p.small", {}, `Hunt number ${id}`), fullScreen()),
     h("footer.live", {}, tally, news, h("p.small.sky", {}, "Each shooting star is a real transaction on Stellar")), end);
   stayAwake();
@@ -58,7 +62,16 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
     setTimeout(() => el.remove(), 7000);
   };
 
-  let seen: Snapshot | null = null, finished = false;
+  function tell() {
+    if (!split) return clue.replaceChildren(live.hunt.clue);
+    const known = shown(), first = openings(live.hunt, split.length)[0];
+    clue.replaceChildren(...(known.size < split.length ? [h("p", {}, "Each of you holds one piece of the clue. Meet people to see theirs.")] : []),
+      h("p.pieces", {}, ...split.map((_, i) => h(known.has(i) ? "i.lit" : "i")), h("span", {}, known.size ? `${known.size} of ${split.length} open to all` : `${split.length} pieces, open to all from ${clockAt(live.hunt, first)}`)),
+      ...(known.size ? [h("p", {}, split.filter((_, i) => known.has(i)).join(" "))] : []));
+  }
+
+  let seen: Snapshot | null = null, finished = false, told = shown().size;
+  tell();
   function draw() {
     const was = new Map(seen?.crew.map((p) => [p.address, p]) ?? []);
     const flares: Hunter[] = [];
@@ -73,13 +86,14 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
     const fresh = seen ? met.filter((m) => !before.has(pair(m))) : [];
     for (const [a, b] of fresh) say(`${a.nickname} met ${b.nickname}`, "claim");
     if (fresh.length) meetSound();
+    if (split && seen) for (const p of whole(live.crew, split.length)) if (!whole(seen.crew, split.length).some((q) => q.address === p.address)) say(`${p.nickname} has the whole clue`, "claim");
     if (!over()) sea.join(met.length ? drawing(live.crew, sector.centre).bright : []);
     if (seen && live.hints.length > seen.hints.length) say("A new hint has arrived", "claim");
     flares.sort((a, b) => a.place - b.place).forEach((p, i) => setTimeout(() => flare(p), i * 2500));
     sea.tag(live.crew.filter((p) => p.home).map((p) => ship(p, !!seen && !was.get(p.address)?.home)));
     const r = results(live.crew);
     help.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)),
-      ...(r.settled > 1 && live.hints.length < 3 && !over() ? [h("p.tip", {}, "Got a star? Tap ", h("b", {}, "Meet someone"), " and scan a neighbour's phone. A line will join your two stars.")] : []));
+      ...(r.settled > 1 && live.hints.length < 3 && !over() ? [h("p.tip", {}, "Got a star? Tap ", h("b", {}, "Meet someone"), split ? " and scan a neighbour's phone. You each see the other's piece." : " and scan a neighbour's phone. A line will join your two stars.")] : []));
     tally.textContent = `${plural(r.joined, "explorer")} aboard · ${plural(r.settled, "star")} claimed · ${r.meetings ? `${plural(r.meetings, "meeting")} · ` : ""}${r.found} of ${plural(live.hunt.places, "prize")} won`;
     const news = seen && !seen.revealed && live.revealed;
     seen = live;
@@ -129,6 +143,12 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
     const left = live.hunt.endsAt - now();
     clock.textContent = clockText(left);
     clock.classList.toggle("soon", left < 60);
+    if (shown().size > told && !over()) {
+      told = shown().size;
+      tell();
+      say(told === split!.length ? "The whole clue is open to everyone" : "A piece of the clue is open to everyone", "claim");
+      beaconSound();
+    }
     if (over() && !finished) draw();
   }, 250);
   draw();

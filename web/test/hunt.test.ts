@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { mock } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
-import { clue, factsOf, matching, nextHint, patchFor, say, suggest, survey } from "yonder-kit/clue";
+import { clue, factsOf, matching, nextHint, patchFor, pieces, say, share, suggest, survey } from "yonder-kit/clue";
 import { Galaxy } from "yonder-kit/galaxy";
 import { keyAt, lockFor, opens, sign } from "yonder-kit/hunt";
 import { REFUSALS, Refusal } from "../src/chain.ts";
 import type { Hunter, Rules } from "../src/chain.ts";
 import { atlas, constellation, drawing, finders, homes, meetings, results, strangers } from "../src/crew.ts";
+import { brought, gathered, hand, helpers, open, openings, whole } from "../src/pieces.ts";
 import { Rehearsal } from "../src/rehearsal.ts";
 import { nicknamed, tidyNickname, tidy, titled } from "../src/words.ts";
 
@@ -132,6 +133,54 @@ test("every refusal in the contract has words for a player", () => {
   const codes = [...source.matchAll(/^\s+\w+ = (\d+),/gm)].map((m) => Number(m[1]));
   assert.ok(codes.length > 10);
   assert.deepEqual(Object.keys(REFUSALS).map(Number), codes);
+});
+
+test("a shared clue: one piece each, and meeting people brings the rest", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { chain, organiser, stars, star, rules } = await world();
+  const { id } = await chain.createHunt(organiser, { ...rules, title: "Shared", clue: share(say(star, ["cls", "worlds", "belt"])) });
+  const keys = ["Ana", "Ben", "Cem", "Dan"].map(() => Keypair.random()), [ana, ben, cem, dan] = keys.map((k) => k.publicKey());
+  for (const [i, key] of keys.entries()) {
+    await chain.join(key, id, "ABCD"[i]);
+    await chain.settle(key, id, stars[i * 100]);
+  }
+  const read = async () => (await chain.snapshot(id))!, now = () => Date.now() / 1000;
+  let live = await read();
+  const all = pieces(live.hunt.clue)!, person = (address: string) => live.crew.find((p) => p.address === address)! as Hunter & { home: { x: number; y: number } };
+  const centre = await patchFor(organiser.publicKey(), "Test hunt");
+  const sees = (address: string) => hand(live, address, now())!.pieces.map((p) => !!p);
+
+  // Dan, the fourth, holds the same piece as Ana.
+  assert.deepEqual([ana, ben, cem, dan].map(sees), [[true, false, false], [false, true, false], [false, false, true], [true, false, false]]);
+  assert.deepEqual(helpers(live, person(ana), centre, now()).map((p) => p.address).sort(), [ben, cem].sort());
+  assert.deepEqual(hand(live, "a stranger", now())!.have, 0);
+
+  // Both people in a meeting gain a piece, unless they had the same one.
+  await chain.meet(keys[0], id, await chain.invite(keys[1], id));
+  await chain.meet(keys[0], id, await chain.invite(keys[3], id));
+  live = await read();
+  assert.deepEqual([ana, ben, cem, dan].map(sees), [[true, true, false], [true, true, false], [false, false, true], [true, false, false]]);
+  assert.deepEqual(brought(live, person(ana), person(ben), now()), { text: all[1], fresh: true });
+  assert.deepEqual(brought(live, person(ana), person(dan), now()), { text: all[0], fresh: false });
+  assert.deepEqual(helpers(live, person(ana), centre, now()).map((p) => p.address), [cem]);
+  assert.equal(whole(live.crew, 3).length, 0);
+  await chain.meet(keys[2], id, await chain.invite(keys[0], id));
+  live = await read();
+  assert.deepEqual(whole(live.crew, 3).map((p) => p.address), [ana]);
+  assert.deepEqual([...gathered(live.crew, person(cem), 3)].sort(), [0, 2]);
+
+  // Later the pieces open to everyone, the rarest first, all of them before the end.
+  const [first, , last] = openings(live.hunt, 3), { hunt } = live;
+  assert.deepEqual([first - 1, first + 1, last - 1, last + 1].map((t) => [...open(hunt, 3, t)]), [[], [2], [2, 1], [2, 1, 0]]);
+  assert.ok(first > hunt.startedAt && last < hunt.endsAt - (hunt.endsAt - hunt.startedAt) * 0.15);
+  mock.timers.tick((last - now() + 1) * 1000);
+  assert.deepEqual(sees(dan), [true, true, true]);
+  assert.equal(helpers(live, person(dan), centre, now()).length, 0);
+  assert.equal(whole(live.crew, 3).length, 1); // only Ana got there by meeting people
+
+  // An ordinary clue is everyone's from the start.
+  assert.equal(hand({ ...live, hunt: { ...hunt, clue: rules.clue } }, ana, now()), null);
+  mock.timers.reset();
 });
 
 test("a constellation reaches every star with the shortest lines", () => {

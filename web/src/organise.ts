@@ -1,6 +1,6 @@
 // The organiser's page: hide a prize, then run the room.
 import QRCode from "qrcode";
-import { clue, difficulty, FACTS, matching, nextHint, patchFor, say, sentence, suggest } from "yonder-kit/clue";
+import { clue, difficulty, FACTS, matching, nextHint, patchFor, pieces, say, sentence, share, suggest } from "yonder-kit/clue";
 import type { Fact } from "yonder-kit/clue";
 import type { System } from "yonder-kit/galaxy";
 import { lockFor } from "yonder-kit/hunt";
@@ -12,6 +12,7 @@ import type { Helm } from "./helm.ts";
 import { results } from "./crew.ts";
 import { stayAwake } from "./device.ts";
 import { follow } from "./follow.ts";
+import { clockAt, openings } from "./pieces.ts";
 import { pageUrl, patch } from "./live.ts";
 import { saveSheet } from "./report.ts";
 import { keepOpened, keepSecret, openedHunts, organiser, secretOf } from "./session.ts";
@@ -26,6 +27,8 @@ const FACT_NAMES: Record<Fact, string> = { cls: "Kind of star", worlds: "How man
 const MOST_PRIZES = 9000;
 /** The contract keeps this many hints for a hunt. */
 const MOST_HINTS = 10;
+/** A shared clue has this many pieces unless the host changes it, and never fewer than the least. */
+const PIECES = 5, LEAST = 3;
 const QUIET = "Stellar is not answering. Still trying.";
 
 /** Keeps the star in the middle of what the panel leaves free. */
@@ -54,9 +57,15 @@ export async function organise(root: HTMLElement, helm: Helm) {
   const minutes = h("input.f", { type: "number", min: "2", max: "1440", value: "10", required: true });
   const holders = h("input.f", { type: "number", min: "0", max: "100", value: "0", required: true });
   const listed = h("input", { type: "checkbox", checked: true });
-  const hidden = h("div.hidden-star"), words = h("p.clue"), meter = h("p.meter"), facts = h("div.facts"), error = h("p.err", { role: "alert" });
+  const shared = h("input", { type: "checkbox", onchange: () => (suggestClue(), draw()) });
+  const hidden = h("div.hidden-star"), words = h("div.clue"), meter = h("p.meter"), facts = h("div.facts"), error = h("p.err", { role: "alert" });
   const create = h("button.contact-button", {}, "Open the hunt");
 
+  /** Fair facts for the star, and more of them when they are to be shared out. */
+  function suggestClue() {
+    said = new Set(suggest(stars, star));
+    while (shared.checked && said.size < PIECES) said.add(nextHint(stars, star, said)!);
+  }
   function pick() {
     if (!stars.length) return; // the sky is still being worked out
     // A star with a story, whose clue leaves a fair number to search.
@@ -66,21 +75,23 @@ export async function organise(root: HTMLElement, helm: Helm) {
       said = new Set(suggest(stars, star));
       if (difficulty(matching(stars, say(star, said)).length) === "about right") break;
     }
+    suggestClue();
     draw();
     void helm.look(star);
   }
 
   function draw() {
-    const n = matching(stars, say(star, said)).length, level = said.size ? difficulty(n) : "too hard";
+    const n = matching(stars, say(star, said)).length, few = shared.checked && said.size < LEAST, level = shared.checked ? (few ? "too hard" : "about right") : said.size ? difficulty(n) : "too hard";
     hidden.replaceChildren(h("strong", {}, h("i", { style: `background:${star.star.color}` }), star.name), h("p", {}, `${star.star.spectral} ${star.star.kind} at ${spot(star)}. Don't show this to your players.`));
-    words.textContent = clue(say(star, said)) || "Choose at least one fact.";
+    if (shared.checked) words.replaceChildren(h("ul", {}, ...FACTS.filter((f) => said.has(f)).map((f) => h("li", {}, sentence(say(star, said), f)))));
+    else words.textContent = clue(say(star, said)) || "Choose at least one fact.";
     meter.className = `meter ${level.replaceAll(" ", "-")}`;
-    meter.textContent = `${plural(n, "star fits", "stars fit")} this clue: ${level}.`;
+    meter.textContent = few ? `Choose at least ${LEAST} facts to share out.` : shared.checked ? `${said.size} pieces. ${plural(n, "star fits", "stars fit")} them all.` : `${plural(n, "star fits", "stars fit")} this clue: ${level}.`;
     facts.replaceChildren(...FACTS.map((f) => h("label.fact", {}, h("input", {
       type: "checkbox", checked: said.has(f),
       onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? said.add(f) : said.delete(f), draw()),
     }), FACT_NAMES[f])));
-    create.disabled = !said.size || create.classList.contains("busy");
+    create.disabled = !said.size || few || create.classList.contains("busy");
   }
 
   /** One after another, so that the last title typed is the one that counts. */
@@ -103,13 +114,13 @@ export async function organise(root: HTMLElement, helm: Helm) {
       // The sky depends on the title, so make sure the star is in this one.
       const centre = await patchFor(address, name);
       if (Math.abs(star.x - centre.x) > 150 || Math.abs(star.y - centre.y) > 150) await newSky();
-      const hidden = star, facts = [...said];
+      const hidden = star, facts = [...said], write = shared.checked ? share : clue;
       await chain.fund(address);
       tell("Locking the prizes in");
       const endsAt = Math.floor(now()) + Number(minutes.value) * 60;
       const lock = await lockFor({ organiser: address, title: name, endsAt }, hidden.x, hidden.y);
       const { id } = await chain.createHunt(key, {
-        title: name, clue: clue(say(hidden, facts)), lock, prize: BigInt(Number(prize.value)) * XLM, places: Number(places.value), endsAt, minStars: Number(holders.value), listed: listed.checked,
+        title: name, clue: write(say(hidden, facts)), lock, prize: BigInt(Number(prize.value)) * XLM, places: Number(places.value), endsAt, minStars: Number(holders.value), listed: listed.checked,
       });
       keepSecret(chain.contract, id, { star: { x: hidden.x, y: hidden.y }, said: facts });
       keepOpened(chain.contract, { id, title: name, endsAt });
@@ -122,7 +133,9 @@ export async function organise(root: HTMLElement, helm: Helm) {
     h("fieldset", {}, h("legend", {}, "1 · Your event"), field("Its name", title, "It goes on every certificate earned there, with the date, and each name gets its own patch of the galaxy."),
       h("label.fact", {}, listed, "Show our constellation on the map of events")),
     h("fieldset", {}, h("legend", {}, "2 · The hidden star"), hidden, h("button.log__link", { type: "button", onclick: pick }, "Choose another star")),
-    h("fieldset", {}, h("legend", {}, "3 · The clue"), words, meter, facts, h("small", {}, "Facts you leave out can be hints later.")),
+    h("fieldset", {}, h("legend", {}, "3 · The clue"), words, meter, facts, h("small", {}, "Facts you leave out can be hints later."),
+      h("label.fact", {}, shared, "Share the clue out, so people have to meet"),
+      h("small", {}, "Each player gets one piece, and two people who meet see each other's. Best with five people or more. Nobody gets stuck: in the second half, the pieces open to everyone one by one.")),
     h("fieldset", {}, h("legend", {}, "4 · The prizes"), h("div.grid", {},
       field("Test XLM for each winner", prize), field("How many winners", places), field("Minutes", minutes),
       field("Certificates needed to join", holders, "0 lets everyone in."))),
@@ -149,6 +162,7 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
   if (!secret || live.hunt.organiser !== key.publicKey()) throw new Refusal(0, "This hunt was opened in another browser. Run it from there.");
   const { stars } = await patch(galaxy, live.hunt.organiser, live.hunt.title);
   const star = galaxy.systemAt(secret.star.x, secret.star.y)!;
+  const split = pieces(live.hunt.clue), opens = openings(live.hunt, split?.length ?? 0);
   const link = pageUrl(`play/${id}`), over = () => now() >= live.hunt.endsAt;
 
   const clock = h("strong.clock"), tally = h("p"), table = h("table"), told = h("div.told"), coming = h("div"), finish = h("div"), error = h("p.err", { role: "alert" });
@@ -171,7 +185,7 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
       h("div", {}, h("p", {}, "Players scan this, or open ", h("a", { href: link, target: "_blank" }, link)),
         h("a.contact-button", { href: pageUrl(`screen/${id}`), target: "_blank" }, "Open the big screen"),
         h("small", {}, "Keep this page to yourself: the star behind it is the hidden one."))),
-    h("section", {}, h("h2", {}, "The clue"), h("p.clue", {}, live.hunt.clue), told, coming, own),
+    h("section", {}, h("h2", {}, "The clue"), ...(split ? [h("ul.clue", {}, ...split.map((p) => h("li", {}, p))), h("p", {}, `Each player holds one piece. They open to everyone one by one, from ${clockAt(live.hunt, opens[0])} to ${clockAt(live.hunt, opens.at(-1)!)} on the clock.`)] : [h("p.clue", {}, live.hunt.clue)]), told, coming, own),
     finish, error,
     h("section", {}, h("h2", {}, "Players"), tally, table));
   root.append(panel);

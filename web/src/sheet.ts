@@ -8,6 +8,7 @@ import { spot } from "./chain.ts";
 import { dressed } from "./certificate.ts";
 import { floating } from "./floating.ts";
 import type { Helm } from "./helm.ts";
+import type { Hand } from "./pieces.ts";
 import { reducedMotion, sleep } from "./show.ts";
 import { h, plural } from "./ui.ts";
 
@@ -52,6 +53,10 @@ export class Sheet {
     this.away(false);
   }
 }
+
+/** How much of a shared clue somebody has: a star for each piece, lit once it is seen. */
+export const progress = ({ pieces, have }: Hand) =>
+  h("p.pieces", {}, ...pieces.map((p) => h(p === null ? "i" : "i.lit")), h("span", {}, have === pieces.length ? "You have the whole clue" : `${have} of ${pieces.length} pieces of the clue`));
 
 export const button = (label: string, props: Record<string, unknown>) => h("button.contact-button", props, label);
 export const link = (label: string, onclick: () => void) => h("button.log__link", { onclick: () => (click(), onclick()) }, label);

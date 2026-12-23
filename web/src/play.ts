@@ -1,6 +1,6 @@
 // A player's page, made for a phone: come aboard, fly to a home star and claim
 // it, then work out the clue and fly from star to star until one opens.
-import { FACTS, matching } from "yonder-kit/clue";
+import { FACTS, matching, pieces } from "yonder-kit/clue";
 import type { Fact, Facts } from "yonder-kit/clue";
 import type { System } from "yonder-kit/galaxy";
 import { keyAt, opens, sign } from "yonder-kit/hunt";
@@ -16,10 +16,11 @@ import { lesson } from "./lesson.ts";
 import { meeting } from "./meet.ts";
 import type { Meeting } from "./meet.ts";
 import { ignite } from "./moments.ts";
+import { brought, clockAt, hand, helpers, openings } from "./pieces.ts";
 import { inviter } from "yonder-kit/meet";
 import { stayAwake } from "./device.ts";
 import { guest, keepNickname, keepStep, markFunded, nickname, ruledOut, ruleOut, trail } from "./session.ts";
-import { about, button, Certificate, colours, link, Sheet, written } from "./sheet.ts";
+import { about, button, Certificate, colours, link, progress, Sheet, written } from "./sheet.ts";
 import { $, sleep, wash } from "./show.ts";
 import { store } from "./store.ts";
 import { busy, clockText, h, nth, plural, xlm } from "./ui.ts";
@@ -89,7 +90,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
       }, (e) => (wrong.textContent = plain(e)));
     };
     title.querySelector(".opening__line")!.textContent = "A star hunt";
-    title.querySelector(".opening__subtitle")!.replaceChildren(h("b", {}, hunt.title), hunt.prize ? `Find the hidden star and win ${xlm(hunt.prize)} of test money.` : `The first ${plural(hunt.places, "finder")} win.`);
+    title.querySelector(".opening__subtitle")!.replaceChildren(h("b", {}, hunt.title), hunt.prize ? `Find the hidden star and win ${xlm(hunt.prize)} of test money.` : `The first ${plural(hunt.places, "finder")} win.`, pieces(hunt.clue) ? " Nobody gets the whole clue: meet people to swap pieces of it." : "");
     title.querySelector(".opening__start")!.replaceWith(h("form.opening__start.aboard", { onsubmit: enter }, name, go, wrong,
       h("small", {}, "No wallet needed: this makes you a Stellar account on the test network. Your nickname will be public, so don't use your full name."),
       hunt.minStars > 0 && h("small", {}, `This hunt is for explorers who already hold ${plural(hunt.minStars, "certificate")}. `, h("a", { href: "#" }, "Claim a star")),
@@ -147,12 +148,44 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
     h("div.row", {}, button("Now find the hidden star", { onclick: () => ((landed = false), (receipt = null), void back()) }), greeting()),
   ];
 
+  // --- A shared clue ---
+
+  /** What they can see of a shared clue; null when everyone was given all of it. */
+  const held = () => hand(live, address, now());
+  /** Someone with a piece they need. It stays the same person until that is done,
+   *  so that nobody is sent chasing a new name every few seconds. */
+  let seeking = "";
+  function seek(): Hunter | undefined {
+    const mine = me();
+    if (!mine?.home) return;
+    const all = helpers(live, mine as Hunter & { home: Place }, sector.centre, now()), found = all.find((p) => p.address === seeking) ?? all[0];
+    seeking = found?.address ?? "";
+    return found;
+  }
+  /** The clue, as far as they know it. */
+  function told(brief = false): (HTMLElement | false | undefined)[] {
+    const hints = live.hints.slice(brief ? -1 : 0).map((t) => h("p.hint", {}, t.text)), mine = held();
+    if (!mine) return [h("p.clue", {}, live.hunt.clue), ...hints];
+    const known = h("p.clue", {}, mine.pieces.filter(Boolean).join(" ")), missing = mine.have < mine.pieces.length, other = missing && !brief && seek();
+    const opening = openings(live.hunt, mine.pieces.length)[0];
+    return [
+      progress(mine), known, ...hints,
+      missing && !brief && h("div.quest", {}, h("p", {}, ...(other ? [h("strong", {}, other.nickname), " holds a piece you need."] : ["Nobody else here has a piece you need yet."])), greeting(true),
+        now() < opening && h("small", {}, `Pieces open to everyone from ${clockAt(live.hunt, opening)} on the clock.`)),
+    ];
+  }
+
   // --- Meeting people ---
 
   /** The way to the code, or straight to whoever is waiting. */
-  const greeting = () => {
-    const waiting = host();
-    return live.crew.length > 1 && link(waiting ? `Meet ${waiting.nickname}` : "Meet someone", () => void greet());
+  const greeting = (matters = false) => {
+    const waiting = host(), label = waiting ? `Meet ${waiting.nickname}` : "Meet someone";
+    return live.crew.length > 1 && (matters ? button(label, { onclick: () => (click(), void greet()) }) : link(label, () => void greet()));
+  };
+  /** Whether meeting people is still the way to the rest of the clue. */
+  const partial = () => {
+    const mine = held();
+    return !!mine && mine.have < mine.pieces.length;
   };
   async function greet() {
     const code = host() ? scanned : undefined;
@@ -167,6 +200,11 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
         keepStep(chain.contract, id, "meet", r);
         know(live, { met: [...me()!.met, star] });
         await feed.look();
+      },
+      clue: {
+        held, seek,
+        brings: (friend) => brought(live, me()!, friend, now()),
+        wanted: () => step() === "hunt",
       },
       look: (two) => (sea.light(two), sea.frame(two, 1.9)),
       redraw: draw,
@@ -188,16 +226,16 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
     const s = helm.at;
     if (!s)
       return [
-        proof(), h("p.clue", {}, live.hunt.clue), ...live.hints.map((t) => h("p.hint", {}, t.text)), chips(), note && h("p.note", {}, note),
+        proof(), ...told(), chips(), note && h("p.note", {}, note),
         h("p.count", {}, set ? (left.length ? h("strong", {}, plural(left.length, "star fits", "stars fit")) : h("strong", {}, "No star fits.")) : "Match the clue, and the stars that fit will light up.",
           !!set && !!left.length && (few ? button("Fly there", { onclick: () => void visit(left[0]) }) : " Add another fact.")),
-        live.crew.length > 1 && h("div.row", {}, greeting()),
+        !partial() && live.crew.length > 1 && h("div.row", {}, greeting()),
       ];
     const searched = gone.has(spot(s)), others = left.filter((o) => o !== s);
     const next = others.length > 0 && few && (searched ? button(`Next star · ${others.length} left`, { onclick: () => void visit(nearest(others, s)) }) : link(`Next of ${others.length + 1}`, () => void visit(others[(left.indexOf(s) + 1) % others.length])));
     const search = !searched && button(found ? "Try again" : "Search this system", { onclick: () => void busy(search as HTMLButtonElement, "Searching", (say) => look(s, say), fail).finally(draw) });
     return [
-      h("p.clue", {}, live.hunt.clue), ...live.hints.slice(-1).map((t) => h("p.hint", {}, t.text)),
+      ...told(true),
       about(s), note && h("p.note", {}, note),
       h("div.row", {}, search, next, link("Back to the stars", () => void back())),
     ];
@@ -359,7 +397,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
     } else if (now === "hunt" && !found && chosen() && matching([s], filter).length) void visit(s);
   };
 
-  const state = () => JSON.stringify([step(), live.hints.length, me()?.home, me()?.place, me()?.met, meet && live.crew.filter((p) => p.home).length, live.revealed, live.crew.length > 1, step() === "over" && live.crew.length]);
+  const state = () => JSON.stringify([step(), live.hints.length, me()?.home, me()?.place, me()?.met, meet && live.crew.filter((p) => p.home).length, live.revealed, live.crew.length > 1, step() === "over" && live.crew.length, held()?.have, held() && now() < openings(live.hunt, 2)[0], step() === "hunt" && seek()?.address]);
   let before = state();
   const changed = () => {
     if (state() === before || sheet.querySelector(".busy")) return;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { clue, difficulty, FACTS, factsOf, fits, matching, nextHint, patchFor, REACH, say, sentence, suggest, survey } from "../src/clue.ts";
+import { clue, difficulty, FACTS, factsOf, fits, matching, nextHint, patchFor, pieces, REACH, say, sentence, share, suggest, survey } from "../src/clue.ts";
 import { Galaxy } from "../src/galaxy.ts";
 
 const galaxy = await Galaxy.load(readFileSync(new URL("../galaxy.wasm", import.meta.url)));
@@ -35,6 +35,16 @@ test("clues read well and say only what is true", () => {
   assert.equal(clue({ cls: 4, worlds: 1, living: 1, ringed: 2 }), "A yellow dwarf with one world. One of its worlds could hold life. Two of its worlds have rings.");
   assert.equal(clue({ comet: true, initial: "V" }), "A comet is falling towards it. Its name begins with V.");
   assert.equal(sentence({ worlds: 0 }, "worlds"), "It has no worlds.");
+});
+
+test("a clue can be cut into pieces, one fact in each, and always fits in a hunt", () => {
+  const phabou = factsOf(galaxy.systemAt(1, 3)!), text = share(phabou);
+  assert.deepEqual(pieces(text), FACTS.map((f) => sentence(phabou, f)));
+  assert.deepEqual(pieces(share({ cls: 4, belt: true })), ["It is a yellow dwarf.", "It has an asteroid belt."]);
+  assert.equal(pieces(clue(phabou)), null);
+  assert.equal(pieces(share({ cls: 4 })), null); // nothing to share out
+  const longest = Math.max(...stars.map((s) => share(factsOf(s)).length));
+  assert.ok(longest <= 280, `${longest} letters`);
 });
 
 test("the hidden star always fits its own clue, and an unsaid fact rules nothing out", () => {

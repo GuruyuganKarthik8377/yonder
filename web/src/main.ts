@@ -1106,7 +1106,7 @@ function bringModal(code = "") {
 function howModal() {
   openModal("How to play", `<p><b>Explore.</b> Scroll or press the down arrow to travel. At a star, fly the lander, visit its planets, or claim it: the first to claim a star is its discoverer for good.</p>
     <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once, and the stars everyone claims stay on the <a class="log__link" href="#/events">map of events</a>.</p>
-    <p><b>Meet.</b> In a hunt, two people can join their stars: one shows a code, the other scans it, and both sign. The lines show who met whom.</p>
+    <p><b>Meet.</b> In a hunt, two people can join their stars: one shows a code, the other scans it, and both sign. The lines show who met whom. In some hunts each of you holds one piece of the clue, and meeting is how you see the rest.</p>
     <p><b>Come back.</b> Every day one star is hidden for the whole world to find, in six jumps. <a class="log__link" href="#/daily">Play the Daily Star</a></p>
     <p><b>Look up.</b> Every shooting star is a real transaction on Stellar, seconds old. A long golden one is somebody claiming a star in Yonder.</p>
     <p><b>Catch an alignment.</b> Planets move one day with every ledger. Claim a star as three or more of its planets line up, and its certificate is marked for good.</p>

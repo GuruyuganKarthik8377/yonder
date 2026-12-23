@@ -121,3 +121,14 @@ export function clue(facts: Facts): string {
   const opening = `${capital(STARS[facts.cls])} with ${worlds(facts.worlds)}.`;
   return [opening, ...said.filter((f) => f !== "cls" && f !== "worlds").map((f) => sentence(facts, f))].join(" ");
 }
+
+const SHARED = "Everyone holds one piece of this clue: ", GAP = " / ";
+
+/** The same facts as a clue to share out, one piece to a player. */
+export const share = (facts: Facts): string => SHARED + FACTS.filter((f) => facts[f] !== undefined).map((f) => sentence(facts, f)).join(GAP);
+
+/** The pieces of a shared clue, or null if a hunt gives everyone the whole of it. */
+export function pieces(text: string): string[] | null {
+  const all = text.startsWith(SHARED) ? text.slice(SHARED.length).split(GAP) : [];
+  return all.length > 1 ? all : null;
+}

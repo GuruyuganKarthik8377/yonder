@@ -5,14 +5,16 @@ import { Refusal, spot } from "./chain.ts";
 import { now } from "./clock.ts";
 import { drawing, finders, homes, meetings, results } from "./crew.ts";
 import type { Helm } from "./helm.ts";
+import { pieces } from "yonder-kit/clue";
 import { opens } from "yonder-kit/hunt";
 import { follow } from "./follow.ts";
 import { pageUrl, patch } from "./live.ts";
+import { whole } from "./pieces.ts";
 import { savePoster } from "./poster.ts";
 import { copyLink, link, Sheet } from "./sheet.ts";
 import { wash } from "./show.ts";
 import { short } from "./sky.ts";
-import { clockText, dayText, h, nth, spell, xlm } from "./ui.ts";
+import { clockText, dayText, h, nth, plural, spell, xlm } from "./ui.ts";
 
 export async function report(root: HTMLElement, helm: Helm, id: number) {
   const { chain, galaxy, stage } = helm;
@@ -41,14 +43,16 @@ export async function report(root: HTMLElement, helm: Helm, id: number) {
       [String(sent), sent === 1 ? "transaction" : "transactions"],
     ];
     const pace = [r.settling !== null && `Half of those who claimed a star had it within ${spell(r.settling)} of joining.`, r.typical !== null && `Finding the hidden one took ${spell(r.typical)}, typically.`].filter(Boolean).join(" ");
-    const paid = prize > 0n && `${xlm(prize * BigInt(r.found))} in prizes, paid by the contract as each finder was right.${refunded && r.found < places ? ` The other ${xlm(prize * BigInt(places - r.found))} went back to the host.` : ""}`;
+    const paid = prize > 0n && (!r.found ? refunded && `Nobody won, so all ${xlm(prize * BigInt(places))} went back to the host.` : `${xlm(prize * BigInt(r.found))} in prizes, paid by the contract as each finder was right.${refunded && r.found < places ? ` The other ${xlm(prize * BigInt(places - r.found))} went back to the host.` : ""}`);
     const most = Math.max(0, ...crew.map((p) => p.met.length)), social = crew.filter((p) => p.met.length === most);
     const mixing = r.meetings > 0 && `${most > 1 && social.length <= 3 ? `${social.map((p) => p.nickname).join(" and ")} met the most people: ${most}${social.length > 1 ? " each" : ""}. ` : ""}Both people signed every meeting, and the bright lines on the map show who met whom.`;
+    const split = pieces(live.hunt.clue), all = split ? whole(crew, split.length).length : 0;
+    const sharing = split && `The clue was shared out in ${split.length} pieces, one to a player. ${all ? `${plural(all, "person", "people")} collected all of them by meeting people.` : over() ? "Nobody collected them all by meeting people, so the rest opened with time." : ""}`;
     const people = [...finders(crew), ...crew.filter((p) => !p.place)];
     sheet.replaceChildren(...[
       h("header", {}, h("p.moment", {}, over() ? dayText(hunt.startedAt) : "Still running"), h("h1", {}, hunt.title), h("p", {}, `${spell(hunt.endsAt - hunt.startedAt)} long, hosted by `, out(short(hunt.organiser), hunt.organiser), ".")),
       h("dl.figures", {}, ...figures.map(([n, what]) => h("div", {}, h("dd", {}, n), h("dt", {}, what)))),
-      pace && h("p", {}, pace), mixing && h("p", {}, mixing), paid && h("p", {}, paid),
+      pace && h("p", {}, pace), mixing && h("p", {}, mixing), sharing && h("p", {}, sharing), paid && h("p", {}, paid),
       revealed && h("p", {}, `The star was hidden at ${star(revealed)}. `, fair !== null && h("span", { className: fair ? "good" : "err" }, fair ? "Your browser just checked it: this star opens the lock." : "Warning: this star does not open the lock.")),
       over() && !revealed && h("p.small", {}, "The host has not revealed the hidden star yet."),
       crew.length > 0 && h("table", {}, h("tr", {}, ...["Explorer", "Their star", "Found it", ...(r.meetings ? ["Met"] : [])].map((t) => h("th", {}, t))),

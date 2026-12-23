@@ -9,7 +9,8 @@ wallets can use up that time. Here nobody installs a wallet or buys anything.
 1. **The host hides a prize** at one star in a galaxy of 640 billion, and names the event.
 2. **Everyone scans a code** on the big screen, joins, and claims a star of their own. Their
    certificate carries the event's name and the date.
-3. **They meet.** One person shows a code, another scans it, and a line joins their two stars.
+3. **They meet.** One person shows a code, another scans it, and a line joins their two stars. In a
+   hunt with a shared clue, that is the only quick way to solve it: each phone holds one piece.
 4. **They race to work out the clue.** The contract pays each finder at once.
 5. **They learn what they just did.** A few short questions, each answered with the player's own
    transaction.
@@ -76,6 +77,9 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
   - **Meet someone**, in a hunt. Show your code or scan theirs, and the line grows between your
     stars on both phones and on the big screen. The page names the person whose star is nearest
     yours, to give you somebody to look for.
+  - **A shared clue**, if the host turns it on. Each player starts with one piece, and two people who
+    meet see each other's. The page names somebody who holds a piece you need, and the big screen
+    says who has the whole clue. [How that works](#how-a-clue-is-shared).
   - **The Daily Star.** One hidden star a day, the same for everybody, and six jumps to find it.
     Every star you reach says whether the hidden one is hotter or cooler, has more worlds or fewer,
     and how near it is. Share the result without giving the star away. Stellar's clock decides
@@ -98,7 +102,7 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
 | | |
 |---|---|
 | ![The big screen during a hunt](docs/screens/big-screen.jpg) | ![The constellation at the end](docs/screens/constellation.jpg) |
-| The big screen during a hunt | The end: bright lines join people who met |
+| The big screen during a hunt with a shared clue | The end: bright lines join people who met |
 | ![The organiser's page, over the star being hidden](docs/screens/organise.jpg) | ![Ask the chain](docs/screens/ask-the-chain.jpg) |
 | Hiding a star | Ask the chain: 77 values, worked out twice |
 | ![The map of events](docs/screens/events.jpg) | ![An event's report](docs/screens/report.jpg) |
@@ -110,7 +114,7 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
 | --- | --- |
 | A star claimed: its beacon fires only once Stellar has saved it | A hidden star found, and the prize paid |
 | <img src="docs/screens/meet.jpg" width="300" alt="A code to show someone you meet"> | <img src="docs/screens/met.jpg" width="300" alt="Two stars joined by a line"> |
-| Meet someone: show a code, or scan theirs | Both signed, and a line joins the two stars |
+| Meet someone: show a code, or scan theirs | Both signed: a line joins the two stars, and each sees the other's piece of the clue |
 | <img src="docs/screens/lesson.jpg" width="300" alt="A question about the player's own transaction"> | <img src="docs/screens/my-star.jpg" width="300" alt="A star claimed at an event"> |
 | What did you just do? Answered with their own transaction | A star of your own, and the event it was claimed at |
 | <img src="docs/screens/daily-sky.jpg" width="300" alt="The Daily Star after one jump"> | <img src="docs/screens/daily-signal.jpg" width="300" alt="What a jump tells you"> |
@@ -165,6 +169,21 @@ it to a friend while it lasts. No prize depends on meeting people, so there is l
 
 Signing that two people met is not a new idea: [AToM](https://github.com/SuperhackATOM/AToM) did it
 on another chain. Here the meetings become the event's picture.
+
+## How a clue is shared
+
+This needs nothing new in the contract. The hunt's clue is written as separate facts. The order
+people joined in decides who holds which, so the first few always hold different ones. Every phone
+reads the same list of players and meetings from Stellar, so they all agree on who has seen what.
+
+- **Nobody gets stuck.** From a little before half time, the pieces open to everyone one by one. The
+  one that the fewest people hold goes first, and all are open with a fifth of the time left.
+- **The pieces are not secret.** The whole clue is in the hunt's public record. Someone who looks it
+  up there sees what every player sees in an ordinary hunt.
+
+Swapping pieces to get strangers talking is an old icebreaker, and there are other hunts on Stellar,
+such as [Hunty](https://github.com/JoyAdah/hunty). We found none where meeting people, signed by both,
+is what opens the clue.
 
 ## The Daily Star is for fun
 

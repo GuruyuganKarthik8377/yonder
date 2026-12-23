@@ -9,7 +9,8 @@ import { strangers } from "./crew.ts";
 import { buzz } from "./device.ts";
 import { pageUrl } from "./live.ts";
 import type { Scanner } from "./scan.ts";
-import { button, link, written } from "./sheet.ts";
+import type { Hand } from "./pieces.ts";
+import { button, link, progress, written } from "./sheet.ts";
 import { busy, h, plural } from "./ui.ts";
 import type { Keypair } from "@stellar/stellar-sdk";
 
@@ -32,6 +33,16 @@ interface Table {
   called: (star: Place) => string;
   /** Notes a meeting this browser sent, and reads the hunt again. */
   done: (met: Place, receipt: Receipt) => Promise<void>;
+  /** The hunt's clue, if it is a shared one. */
+  clue: {
+    held: () => Hand | null;
+    /** Someone with a piece they need. */
+    seek: () => Hunter | undefined;
+    /** The piece a friend brought them, and whether it was new. */
+    brings: (friend: Hunter) => { text: string; fresh: boolean } | null;
+    /** Whether they are still looking for the hidden star. */
+    wanted: () => boolean;
+  };
   /** Shows these stars on the map. */
   look: (stars: Place[]) => void;
   redraw: () => void;
@@ -49,7 +60,7 @@ export interface Meeting {
 
 /** Opens on your own code, or on someone else's if you have just scanned it. */
 export function meeting(table: Table, scanned?: string): Meeting {
-  const { chain, key, hunt, centre, live, me, called, redraw, leave } = table, address = key.publicKey();
+  const { chain, key, hunt, centre, live, me, called, clue, redraw, leave } = table, address = key.publicKey();
   let view: "show" | "scan" | "greet" | "joined" = scanned ? "greet" : "show", code = scanned ?? "", error = "";
   let camera: Scanner | null = null, opening = false, closed = false;
   let known = me().met.length, friend: Hunter | null = null, receipt: Receipt | null = null;
@@ -121,13 +132,14 @@ export function meeting(table: Table, scanned?: string): Meeting {
   }
 
   function show() {
-    const near = strangers(live().crew, me(), centre)[0], friends = me().met.map((s) => person(s)?.nickname).filter(Boolean);
+    const helper = clue.wanted() && clue.seek(), near = helper || strangers(live().crew, me(), centre)[0], friends = me().met.map((s) => person(s)?.nickname).filter(Boolean);
     return [
       h("h2", {}, "Meet someone"),
       h("p", {}, "Ask them to scan this. A line will join your two stars for good."),
       h("div.code", {}, qr),
       h("p.small", {}, "It works for one person, and changes every minute."),
-      near && h("p.quest", {}, "The star nearest yours is ", h("strong", {}, near.nickname), "'s. Can you find them?"),
+      helper ? h("p.quest", {}, h("strong", {}, helper.nickname), " holds a piece of the clue you need. Can you find them?")
+        : near && h("p.quest", {}, "The star nearest yours is ", h("strong", {}, near.nickname), "'s. Can you find them?"),
       friends.length > 0 && h("p.small", {}, `You have met ${friends.join(", ")}.`),
       h("div.row", {}, button("Scan theirs", { onclick: () => (click(), void openCamera()) }), link("Back", leave)),
     ];
@@ -156,16 +168,26 @@ export function meeting(table: Table, scanned?: string): Meeting {
         met(other);
       }, (e) => (error = plain(e))).finally(() => closed || view !== "greet" || redraw()),
     });
-    return [h("p.moment", {}, "You found"), h("h2", {}, nickname), h("p", {}, `Their star is ${called(home)}. Yours is ${called(me().home)}.`), h("div.row", {}, yes, error && link("Scan again", () => void openCamera()), link("Not now", leave))];
+    return [h("p.moment", {}, "You found"), h("h2", {}, nickname), h("p", {}, `Their star is ${called(home)}. Yours is ${called(me().home)}.`), clue.held() && h("p", {}, "Join your stars and you each see the other's piece of the clue."), h("div.row", {}, yes, error && link("Scan again", () => void openCamera()), link("Not now", leave))];
   }
 
-  const joined = () => [
+  /** What a friend's piece says, in a hunt with a shared clue. */
+  function swapped() {
+    const held = clue.wanted() && clue.held(), piece = held && friend && clue.brings(friend);
+    if (!held || !piece) return [];
+    return [h("p.piece", {}, h("small", {}, piece.fresh ? `${friend!.nickname}'s piece of the clue` : "A piece you had already"), piece.text), progress(held)];
+  }
+  function joined() {
+    const held = clue.wanted() && clue.held(), more = button("Meet someone else", { onclick: () => (click(), (receipt = null), go("show")) });
+    return [
     h("p.moment", {}, "Two stars, joined"),
     h("h2", {}, friend ? `You met ${friend.nickname}.` : "You met someone new."),
+    ...swapped(),
     receipt ? written(chain, receipt) : h("p.receipt", {}, "Written to Stellar, signed by you both."),
-    me().met.length > 1 && h("p", {}, `That makes ${plural(me().met.length, "person", "people")} you have met here.`),
-    h("div.row", {}, button("Meet someone else", { onclick: () => (click(), (receipt = null), go("show")) }), link("Back", leave)),
-  ];
+    !held && me().met.length > 1 && h("p", {}, `That makes ${plural(me().met.length, "person", "people")} you have met here.`),
+    h("div.row", {}, ...(held && held.have === held.pieces.length ? [button("Find the star", { onclick: () => (click(), leave()) })] : [more, link(held ? "Back to the clue" : "Back", leave)])),
+    ];
+  }
 
   void refresh();
   return {
