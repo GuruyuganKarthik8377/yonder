@@ -16,7 +16,7 @@ import { pageUrl, patch } from "./live.ts";
 import { saveSheet } from "./report.ts";
 import { keepOpened, keepSecret, openedHunts, organiser, secretOf } from "./session.ts";
 import { store } from "./store.ts";
-import { MAX_TITLE, tidyTitle, titled } from "./words.ts";
+import { MAX_TITLE, tidy, titled } from "./words.ts";
 import { copyLink, link as plainLink } from "./sheet.ts";
 import { busy, clockText, dayText, h, nth, plural, xlm } from "./ui.ts";
 
@@ -85,14 +85,14 @@ export async function organise(root: HTMLElement, helm: Helm) {
 
   /** One after another, so that the last title typed is the one that counts. */
   const newSky = () => (sky = sky.then(async () => {
-    ({ stars } = await patch(galaxy, address, tidyTitle(title.value)));
+    ({ stars } = await patch(galaxy, address, tidy(title.value)));
     pick();
   }));
-  title.addEventListener("change", () => ((title.value = tidyTitle(title.value)), titled(title.value) && void newSky()));
+  title.addEventListener("change", () => ((title.value = tidy(title.value)), titled(title.value) && void newSky()));
 
   const submit = (e: Event) => {
     e.preventDefault();
-    const name = (title.value = tidyTitle(title.value)), total = Number(prize.value) * Number(places.value);
+    const name = (title.value = tidy(title.value)), total = Number(prize.value) * Number(places.value);
     const [wrong, where] = !titled(name) ? [`An event's name can have up to ${MAX_TITLE} English letters, numbers, spaces and - ' , ! ? : ( ).`, title]
       : total > MOST_PRIZES ? [`That is ${total.toLocaleString("en")} XLM in prizes. A test account holds about 10,000, so keep the total to ${MOST_PRIZES.toLocaleString("en")}.`, prize] : ["", null];
     error.textContent = wrong;

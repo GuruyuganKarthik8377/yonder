@@ -247,7 +247,6 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 /* and where a window is too short for it (data-long), the story scrolls as it is told, and what there is to do stays in sight under it */
 .log--left .log__story { display: block; min-height: 0; margin: 0 -16px; padding: 14px 16px; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
 .log--left[data-shown][data-long] .log__story { pointer-events: auto; -webkit-mask-image: linear-gradient(transparent, #000 14px calc(100% - 20px), transparent); mask-image: linear-gradient(transparent, #000 14px calc(100% - 20px), transparent); }
-.log--left[data-long] .log__actions { margin-top: 0.4em; }
 .log--left .log__actions { flex: none; }
 @media (min-width: 769px) and (max-width: 1399px) { .log--left { width: min(29em, 40vw); font-size: clamp(13px, (100vh - 160px) / 37, 18.5px); } } /* a link more */
 @media (min-width: 769px) and (max-height: 800px) { /* laptops: closer lines */
@@ -292,7 +291,7 @@ body:is(.piloting, :not(.exploring)) .plabel__star { display: none; } /* over a 
 .plabel--edge::before { content: ""; left: 3px; width: 0; height: 0; margin-top: -5px; background: none; border: 5px solid transparent; border-left: 9px solid currentColor; border-right: 0; transform: rotate(var(--a)); transform-origin: 4px 50%; }
 
 /* ---------- dialogs ---------- */
-.log--dialog { --log-o: 1; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(34em, 100vw - 32px); max-height: 84vh; overflow: auto; border: 0; background: transparent; color: var(--text); pointer-events: auto; font-size: clamp(15px, 1.4vw, 19px); scrollbar-width: none; }
+.log--dialog { --log-o: 1; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(34em, 100vw - 32px); max-height: 84vh; overflow: hidden auto; border: 0; background: transparent; color: var(--text); pointer-events: auto; font-size: clamp(15px, 1.4vw, 19px); scrollbar-width: none; }
 .log--dialog:not([open]) { display: none !important; }
 .log--dialog::backdrop { background: rgba(5, 6, 10, 0.72); backdrop-filter: blur(3px); }
 .log--dialog[open] { animation: holo-in 0.6s var(--ease); }
@@ -343,6 +342,7 @@ select.f option { background: #0b0d12; }
 .adrift__back { position: absolute; inset: 0; display: grid; place-content: center; border-radius: 3px; background: radial-gradient(ellipse at 50% 40%, #3a2a1c, #07060b 70%); color: #ffe2b4; font: 200 34px var(--para); letter-spacing: 0.4em; text-indent: 0.4em; text-transform: uppercase; transform: rotateY(180deg) translateZ(6px); backface-visibility: hidden; }
 .adrift__shine { position: absolute; inset: 0; border-radius: 3px; background: radial-gradient(circle at var(--mx, 30%) var(--my, 10%), rgba(255, 244, 224, 0.3), transparent 46%); mix-blend-mode: screen; transform: translateZ(1px); backface-visibility: hidden; pointer-events: none; }
 .log--dialog[open] .adrift__card, .hunt .sheet[data-stage="landed"] .adrift__card { animation: fly-in 1.6s cubic-bezier(0.16, 0.8, 0.24, 1) backwards; }
+.adrift--blank .adrift__card, .adrift--blank .adrift__sweep::before { animation-play-state: paused !important; }
 @keyframes sway { from { transform: rotateX(5deg) rotateY(-9deg) translateY(4px); } to { transform: rotateX(-4deg) rotateY(9deg) translateY(-5px); } }
 @keyframes breathe { from { opacity: 0.65; } }
 @keyframes fly-in { from { opacity: 0; transform: translateZ(-900px) rotateY(-340deg); } 30% { opacity: 1; } }
@@ -350,7 +350,7 @@ select.f option { background: #0b0d12; }
 .log--dialog:has(.adrift)::backdrop { background: radial-gradient(ellipse max(48vmin, 21em) max(38vmin, 15em) at 50% 46%, color-mix(in srgb, var(--star, #fff) 50%, transparent), color-mix(in srgb, var(--star, #fff) 15%, transparent) 58%, transparent), radial-gradient(rgba(5, 6, 10, 0.3), rgba(5, 6, 10, 0.72)); backdrop-filter: none; }
 .log--dialog:has(.adrift)::before { content: none; }
 .log--dialog:has(.adrift) { text-shadow: var(--log-shadow); }
-body:has(.log--dialog[open] .adrift) :is(#log, #dossier, #shipHint, #labels, #cue) { opacity: 0 !important; transition: opacity 0.5s; }
+body:has(.log--dialog[open] .adrift) :is(#log, #dossier, #shipHint, #labels, #cue, #journey, .site-actions, .site-footer) { opacity: 0 !important; transition: opacity 0.5s; }
 @media (prefers-reduced-motion: reduce) { .adrift * { animation: none !important; transition: none !important; } }
 .pc__links { display: flex; margin: 1.1em 0 1em; }
 /* one pass of light as it comes to rest */
@@ -543,8 +543,8 @@ body.piloting .site-footer__link { display: none; }
 body.piloting .plabel--bare::after { display: none; } /* a nearer planet's tag is in the way: the letter alone */
 body.piloting .plabel--edge.plabel--bare { opacity: 0; }
 body:has(.pilot-hud[data-help]) .plabel--edge { opacity: 0; } /* the key list is there */
-.pilot-hud__thrust { display: none; touch-action: none; user-select: none; }
-@media (hover: none) { .pilot-hud__thrust { display: inline-block; } }
+.pilot-hud__btns [data-pilot="thrust"] { display: none; touch-action: none; -webkit-user-select: none; user-select: none; }
+@media (hover: none) { .pilot-hud__btns [data-pilot="thrust"] { display: inline-block; } }
 body.piloting .site-header .contact-button { visibility: hidden; }
 body.piloting .plabel--ship { display: none; }
 body.piloting .plabel { pointer-events: none; }
@@ -664,6 +664,68 @@ body.ship-ready .ship-hint { display: flex; }
 .pilot-hud__land { transition: opacity 0.6s ease; }
 @media (max-width: 1000px) { body:has(.badge:not(.badge--out)) :is(.pilot-hud__land, .pilot-keys) { opacity: 0; } }
 @media (max-width: 760px) { .pilot-hud[data-mode="landed"] .pilot-keys { opacity: 0; } } /* the planet's record is there */
+
+/* flying by touch, and in small windows */
+.on-narrow { display: none; }
+@media (max-width: 1100px), (max-height: 480px) { .on-wide { display: none; } .on-narrow { display: inline; } }
+.pilot-keys .k-touch { display: none; }
+@media (pointer: coarse) {
+  .pilot-keys .k-touch { display: block; }
+  .pilot-keys .k-touch div { align-items: baseline; }
+  .pilot-keys .k-touch dt { color: var(--gold); font-size: 13px; }
+}
+@media (max-width: 1280px) { body.piloting #timeCtl { display: none; } } /* the ship's buttons need its room */
+@media (max-width: 760px), (max-height: 480px) {
+  .fuel { top: calc(var(--bar) + 16px); bottom: auto; width: min(230px, 100vw - 32px); font-size: 10px; }
+  .pilot-hud__read { left: 16px; right: 16px; gap: 4px 18px; }
+  .pilot-hud__read :is([data-r="line"], [data-r="align"], [data-r="spin"]) { display: none; } /* for docking by hand, with keys */
+  .pilot-hud__read :is([data-r="speed"], [data-r="dist"]) dd { font-size: 24px; }
+  .pilot-hud__state { left: 16px; right: 16px; }
+  .pilot-keys { top: calc(var(--bar) + 42px); left: 16px; right: 16px; width: auto; padding: 0; border: 0; }
+  .pilot-hud__land { top: calc(var(--bar) + 42px); left: 16px; }
+  .pilot-hud__btns [data-pilot="spin"], .pilot-hud[data-mode="landed"] :is(.pilot-hud__state, [data-pilot="thrust"]) { display: none; }
+}
+/* a phone held upright: what you press sits above the bar, under your thumbs, and the rest shares the bar */
+@media (max-width: 760px) and (min-height: 481px) {
+  .pilot-hud__btns { flex-wrap: wrap; justify-content: space-between; gap: 0; height: auto; padding: 0 16px; }
+  .pilot-hud__btns::before { content: ""; order: 2; flex: 0 0 100%; }
+  .pilot-hud__btns .contact-button { order: 3; height: var(--bar); padding: 0 4px; letter-spacing: 0.14em; }
+  .pilot-hud__btns :is([data-pilot="auto"], [data-pilot="land"], [data-pilot="undock"], [data-pilot="lift"], [data-pilot="thrust"]) { order: 0; height: 46px; margin: 0 0 14px; padding: 0 18px; border: 1px solid rgba(255, 214, 160, 0.4); background: rgba(8, 8, 12, 0.6); }
+  .pilot-hud__btns [data-pilot="thrust"] { order: 1; margin-left: auto; padding: 0 26px; color: #fffaf2; }
+  .pilot-hud__btns [data-pilot="thrust"]:active { border-color: var(--hab); background: rgba(127, 214, 163, 0.28); }
+  .pilot-hud__read { bottom: calc(var(--bar) + 74px); flex-wrap: wrap; }
+  .pilot-hud__read :is([data-r="near"], [data-r="star"]) { order: -1; flex: 0 0 100%; flex-direction: row; align-items: baseline; gap: 10px; }
+  .pilot-hud__read :is([data-r="near"], [data-r="star"]) dd { font-size: 13px; }
+  .pilot-hud__state { bottom: calc(var(--bar) + 152px); }
+  .pilot-hud__land { width: auto; right: 16px; max-height: calc(100vh - 2 * var(--bar) - 126px); padding: 0; border: 0; }
+  .pilot-hud .landing { margin-top: 12px; padding-top: 10px; }
+  .pilot-hud:is([data-shot="1"], [data-shot="2"], [data-shot="3"]) .pilot-hud__land { right: 0; max-height: none; }
+  .pilot-hud .landing__voice { bottom: 84px; }
+  .pilot-hud__btns [data-pilot="land"]:not([hidden]) { margin-right: 8px; }
+  .pilot-hud[data-help] .pilot-hud__mark[data-away] { opacity: 0; } /* it would cross the list */
+}
+@media (max-width: 374px) and (min-height: 481px) { .pilot-hud__btns :is([data-pilot="auto"], [data-pilot="land"], [data-pilot="thrust"]) { padding: 0 11px !important; } }
+/* held sideways: one row, with thrust at the right thumb */
+@media (max-height: 480px) {
+  .fuel { left: 16px; translate: none; width: 190px; }
+  .pilot-hud__btns { gap: clamp(10px, 2.4vw, 26px); padding: 0 16px; }
+  .pilot-hud__btns .contact-button { height: 100%; padding: 0 2px; letter-spacing: 0.12em; }
+  .pilot-hud__btns [data-pilot="thrust"] { order: 1; height: 44px; margin-left: auto; padding: 0 22px; border: 1px solid rgba(255, 214, 160, 0.4); color: #fffaf2; }
+  .pilot-hud__read { bottom: calc(var(--bar) + 8px); }
+  .pilot-hud__read [data-r="near"] dt { display: none; }
+  .pilot-hud__state { bottom: calc(var(--bar) + 52px); font-size: 15px; }
+  .pilot-keys { left: auto; top: calc(var(--bar) + 10px); width: 290px; }
+  .pilot-keys__t { display: none; }
+  .pilot-hud[data-shot=""] .pilot-hud__land:not([hidden]) { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 28px; right: 16px; width: auto; max-height: calc(100vh - 2 * var(--bar) - 46px); padding: 0; border: 0; }
+  .landing__name { grid-column: 1 / -1; font-size: 22px; }
+  .pilot-hud .landing { margin-top: 8px; padding-top: 6px; }
+  .pilot-hud .landing__head { margin: 2px 0 4px; }
+  .pilot-hud[data-shot=""] .landing__head { font-size: 17px; }
+  .pilot-hud .landing__voice { font-size: 15px; }
+  .pilot-hud[data-mode="landed"] .pilot-keys { opacity: 0; }
+}
+@media (max-height: 700px) and (min-height: 481px) { .pilot-hud .landing { margin-top: 10px; padding-top: 9px; } }
+.pilot-hud[data-shot=""] .pilot-hud__land { pointer-events: auto; }
 /* all of them, in the account dialog */
 .medals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 14px; margin: 0.6em 0 1.4em; padding: 0; list-style: none; text-align: center; }
 .medals li { display: grid; justify-items: center; align-content: start; gap: 3px; }

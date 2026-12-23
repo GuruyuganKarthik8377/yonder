@@ -6,7 +6,16 @@ import galaxyUrl from "yonder-kit/galaxy.wasm?url";
 import type { Chain, Place } from "./chain.ts";
 import { CONTRACT, NETWORK } from "./config.ts";
 
-export const openGalaxy = (): Promise<Galaxy> => Galaxy.load(fetch(galaxyUrl));
+/** A room's Wi-Fi drops things, and nothing works without this one: ask again before giving up. */
+export async function openGalaxy(tries = 3): Promise<Galaxy> {
+  try {
+    return await Galaxy.load(fetch(galaxyUrl));
+  } catch (e) {
+    if (tries <= 1) throw e;
+    await new Promise((r) => setTimeout(r, 1200));
+    return openGalaxy(tries - 1);
+  }
+}
 
 /** Connects to Stellar. In development, ?rehearsal uses a stand-in instead. */
 export async function openChain(galaxy: Galaxy): Promise<{ chain: Chain; rehearsal: boolean }> {

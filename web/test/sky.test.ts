@@ -49,4 +49,7 @@ test("a dedication follows the contract's rule", () => {
   for (const good of ["Amma", "Amma, who's 60 today!", "x".repeat(40)]) assert.ok(allowed(good), good);
   for (const bad of ["", "  ", "!?", "a.com", "<b>", "caf\u00e9", "a\"b", "x".repeat(41)]) assert.ok(!allowed(bad), bad);
   assert.equal(tidy("  Amma\u2019s  star \u2013 hers "), "Amma's star - hers");
+  assert.equal(tidy("Jos\u00e9 & Zo\u00eb \u2764\ufe0f"), "Jose and Zoe");
+  assert.equal(tidy("Dr. Rao \u{1f680}"), "Dr Rao");
+  assert.ok(!allowed(tidy("\u0bae\u0b95\u0ba9\u0bcd"))); // Tamil: refused in words, not mangled
 });

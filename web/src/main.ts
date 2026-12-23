@@ -1120,14 +1120,20 @@ function joinModal() {
 
 function jumpModal() {
   openModal("Jump to coordinates", `<form id="jumpForm"><div class="coords">
-      <label class="f"><span>X</span><input class="f" name="x" inputmode="numeric" required value="${sys?.x ?? 0}"></label>
-      <label class="f"><span>Y</span><input class="f" name="y" inputmode="numeric" required value="${sys?.y ?? 0}"></label></div>
+      <label class="f"><span>X</span><input class="f" name="x" autocomplete="off" required value="${sys?.x ?? 0}"></label>
+      <label class="f"><span>Y</span><input class="f" name="y" autocomplete="off" required value="${sys?.y ?? 0}"></label></div>
       <p class="note">From −1,000,000 to 1,000,000 on both axes.</p><p class="form-err" id="jumpErr"></p>
       <div class="log__actions"><button class="contact-button">Engage</button></div></form>`);
-  $("jumpForm").addEventListener("submit", (e) => {
+  const form = $("jumpForm") as HTMLFormElement; // no number pad: an iPhone's has no minus on it
+  const whole = (at: FormDataEntryValue | null) => Number(String(at).replace(/[\u2212\u2013]/g, "-").replace(/[,\s]/g, ""));
+  form.addEventListener("paste", (e) => {
+    const both = e.clipboardData?.getData("text").replace(/[\u2212\u2013]/g, "-").match(/^\D*?(-?\d+)\s*[,;\s]\s*(-?\d+)\D*$/); // "3009, 3024", as on a certificate
+    if (both) e.preventDefault(), form.querySelectorAll("input").forEach((box, i) => (box.value = both[i + 1]));
+  });
+  form.addEventListener("submit", (e) => {
     e.preventDefault();
-    const f = new FormData(e.target as HTMLFormElement);
-    const x = Number(f.get("x")), y = Number(f.get("y"));
+    const f = new FormData(form);
+    const x = whole(f.get("x")), y = whole(f.get("y"));
     if (!Number.isInteger(x) || !Number.isInteger(y) || Math.abs(x) > COORD_MAX || Math.abs(y) > COORD_MAX)
       return void ($("jumpErr").textContent = "Coordinates must be whole numbers between −1,000,000 and 1,000,000.");
     const s = cosmos.systemAt(x, y);
@@ -1177,6 +1183,7 @@ function updateNet() {
   $("olChainCell").classList.toggle("off", !clock.online);
   $("olChain").innerHTML = clock.online ? `Ledger <span class="live-block">${$("blockNum").textContent}</span>` : "Offline";
   $("olChainSub").textContent = clock.online ? "one ledger, one planet day" : "Exploring still works";
+  if (clock.online && unread && scene === 4 && disco === undefined && !claimState.pending) void refreshDiscovery(1); // the connection is back, and so is the button to claim
 }
 
 /** keep: remember it for the next visit, as when the player chose it. */
@@ -1352,8 +1359,10 @@ function bindJourney() {
   stage.onLeave = card;
   stage.onDock = () => card("Docked", `Ring station · ${sys!.name}`);
   $("exploreExit").onclick = () => setExplore(false);
+  // the headline comes after the story, and a claim or a late font can lengthen it
+  const sizes = new ResizeObserver(() => (fit(), log.hasAttribute("data-typing") || follow($("logData"))));
+  for (const id of ["logStory", "logQ", "logBody", "logData"]) sizes.observe($(id));
   addEventListener("resize", () => {
-    fit();
     if (scene !== 4 || !sys || busy || piloting || exploring) return syncPanel();
     narrow() ? hideDossier() : showDossier(sys);
     rerenderSystem(); // the "Star record" link comes and goes with the record
@@ -1452,5 +1461,6 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
-  $("status").textContent = "The ship failed to start. Please reload.";
+  $("status").textContent = "The ship failed to start. Check your connection, then reload.";
+  addEventListener("online", () => location.reload());
 });

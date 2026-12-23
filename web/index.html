@@ -124,7 +124,13 @@
       <section class="pilot-hud__land" data-land hidden aria-live="polite"></section>
       <section class="pilot-keys" aria-label="Flight controls">
         <p class="pilot-keys__t">Controls</p>
-        <dl>
+        <dl class="k-touch">
+          <div><dt>Drag</dt><dd>Steer</dd></div>
+          <div><dt>Hold Thrust</dt><dd>Fly where you point, fast in open space</dd></div>
+          <div><dt>Auto-dock</dt><dd>Lets the ship fly itself to the station, to refuel</dd></div>
+          <div><dt>Land</dt><dd>Shows up near a planet</dd></div>
+        </dl>
+        <dl class="k-mouse">
           <div><dt><kbd data-key="KeyW">W</kbd><kbd data-key="KeyS">S</kbd></dt><dd>Thrust forward / back</dd></div>
           <div><dt><kbd data-key="KeyA">A</kbd><kbd data-key="KeyD">D</kbd></dt><dd>Slide left / right</dd></div>
           <div><dt><kbd data-key="KeyR">R</kbd><kbd data-key="KeyF">F</kbd></dt><dd>Up / down, hover</dd></div>
@@ -137,20 +143,20 @@
           <div><dt><kbd data-key="KeyH">H</kbd></dt><dd>Show or hide this list</dd></div>
           <div><dt><kbd data-key="Escape">Esc</kbd></dt><dd>Leave</dd></div>
         </dl>
-        <p class="pilot-hud__hint">To land, fly to a planet and press L within 20 km, or do it yourself: the assist slows your fall, so just let go and settle down. Hold R to hover. To dock, point at the hub: the assist holds your nose and the spin, you slide to "on axis" with A / D, R / F and close in under 15 m/s. Inside 1 km the assist also steers you onto the axis and slows you down.<span data-tank> The jump left the tank under half full: dock once to fill it, and fuel is no limit after that.</span></p>
+        <p class="pilot-hud__hint k-mouse">To land, fly to a planet and press L within 20 km, or do it yourself: the assist slows your fall, so just let go and settle down. Hold R to hover. To dock, point at the hub: the assist holds your nose and the spin, you slide to "on axis" with A / D, R / F and close in under 15 m/s. Inside 1 km the assist also steers you onto the axis and slows you down.<span data-tank> The jump left the tank under half full: dock once to fill it, and fuel is no limit after that.</span></p>
       </section>
       <div class="fuel" data-fuel="ok" role="meter" aria-label="Fuel" aria-valuemin="0" aria-valuemax="100"><span>Fuel</span><i></i><b>—</b></div>
       <div class="pilot-hud__btns">
-        <button class="contact-button pilot-hud__thrust" data-pilot="thrust">Thrust</button>
-        <button class="contact-button" data-pilot="land" title="Land on the nearest planet (L)" hidden>Land · L</button>
+        <button class="contact-button" data-pilot="thrust">Thrust</button>
+        <button class="contact-button" data-pilot="land" title="Land on the nearest planet (L)" hidden>Land<span class="on-wide"> on <span data-near></span></span><span class="k-mouse"> · L</span></button>
         <button class="contact-button" data-pilot="auto">Auto-dock</button>
         <button class="contact-button" data-pilot="undock" hidden>Undock</button>
         <button class="contact-button" data-pilot="lift" hidden>Lift off</button>
-        <button class="contact-button" data-pilot="assist" aria-pressed="true">Flight assist</button>
+        <button class="contact-button" data-pilot="assist" aria-pressed="true"><span class="on-wide">Flight assist</span><span class="on-narrow">Assist</span></button>
         <button class="contact-button" data-pilot="spin" aria-pressed="false">Fast spin</button>
         <button class="contact-button" data-pilot="view" title="Change view (C)">Cockpit</button>
         <button class="contact-button" data-pilot="help" title="Show the controls (H)">Controls</button>
-        <button class="contact-button" id="pilotExit">Back to the journey</button>
+        <button class="contact-button" id="pilotExit"><span class="on-wide">Back to the journey</span><span class="on-narrow">Leave</span></button>
       </div>
     </div>
     <div class="explore-hud" id="exploreHud" hidden>

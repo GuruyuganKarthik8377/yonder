@@ -38,6 +38,7 @@ const VAPOUR = new THREE.Color(0xe8eef4);
 const SPARK_HOT = new THREE.Color(1, 0.72, 0.3), SPARK_COOL = new THREE.Color(0.9, 0.18, 0.02);
 const SMOKE = new THREE.Color(0xb8b0a4), SMOKE_END = new THREE.Color(0x6e6a64);
 const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const KEYS = !matchMedia("(hover: none)").matches; // without them there is the Thrust button (style.css), and what it says must not name a key
 const STRIKE_RANGE = 14; // come this near the port (7 km) and the asteroid strikes
 const ASSIST_RANGE = 2.0; // docking assist engages within this of the port (1 km), nose roughly toward the hub
 const PILOT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyR", "KeyF", "KeyQ", "KeyE", "KeyC", "KeyU", "KeyL", "KeyH",
@@ -696,7 +697,7 @@ export class Pilot {
   private pull = 0; // strongest planet pull felt now, system units/s^2
   private starPull = 0;
   private keys = new Set<string>();
-  private drag: { x0: number; y0: number; x: number; y: number } | null = null;
+  private drag: { id: number; x0: number; y0: number; x: number; y: number } | null = null;
   private thrustHeld = false;
   private auto = { t: 0, a: 4, p0: new THREE.Vector3(), q0: new THREE.Quaternion(), cp: new THREE.Vector3(), cq: new THREE.Quaternion() }; // cp, cq: on the axis, without the wobble, for the camera
   private dockQ = new THREE.Quaternion();
@@ -817,13 +818,13 @@ export class Pilot {
     on(window, "keydown", (e) => key(e, true));
     on(window, "keyup", (e) => key(e, false));
     on(window, "blur", () => (this.keys.clear(), (this.thrustHeld = false)));
-    on(this.canvas, "pointerdown", (e) => (this.drag = { x0: e.clientX, y0: e.clientY, x: 0, y: 0 }));
+    on(this.canvas, "pointerdown", (e) => (this.drag ??= { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0 }));
     on(window, "pointermove", (e) => {
-      if (!this.drag) return;
+      if (this.drag?.id !== e.pointerId) return; // the other thumb is on Thrust
       this.drag.x = Math.max(-1.2, Math.min(1.2, -(e.clientX - this.drag.x0) / 140));
       this.drag.y = Math.max(-1.2, Math.min(1.2, -(e.clientY - this.drag.y0) / 140));
     });
-    on(window, "pointerup", () => (this.drag = null));
+    for (const t of ["pointerup", "pointercancel"] as const) on(window, t, (e) => this.drag?.id === e.pointerId && (this.drag = null));
     const btn = (name: string) => hud.querySelector<HTMLButtonElement>(`[data-pilot="${name}"]`)!;
     on(btn("auto"), "click", () => this.startAuto());
     on(btn("undock"), "click", () => this.undock());
@@ -843,8 +844,7 @@ export class Pilot {
       this.spinTo = this.spinTo === SPIN.slow ? SPIN.fast : SPIN.slow;
     });
     on(btn("thrust"), "pointerdown", () => (this.thrustHeld = true));
-    on(btn("thrust"), "pointerup", () => (this.thrustHeld = false));
-    on(btn("thrust"), "pointerleave", () => (this.thrustHeld = false));
+    for (const t of ["pointerup", "pointerleave", "pointercancel"] as const) on(btn("thrust"), t, () => (this.thrustHeld = false));
     (document.activeElement as HTMLElement | null)?.blur?.(); // Space must brake, not press a focused button
     this.hush = this.orbit = this.closing = 0;
     this.sway.set(0, 0, 0);
@@ -952,7 +952,7 @@ export class Pilot {
   /** Show a note and speak it; `said` is the recorded wording when the note has a name or a figure in it. */
   private say(text: string, sec = 3, said = text) {
     shipSay(said);
-    this.note = text;
+    this.note = KEYS ? text : text.replace("Any key takes", "Thrust takes");
     this.noteUntil = performance.now() + sec * 1000;
   }
 
@@ -1174,7 +1174,7 @@ export class Pilot {
     if (!this.struck && this.active && this.intro.k >= 1 && (this.state === "free" || this.state === "auto") && Ld.position.distanceTo(portP) < STRIKE_RANGE
       && (this.lull += dt) > (this.state === "auto" ? 0 : 1.5)) this.startScene();
 
-    if (this.state === "auto" && this.keys.size) {
+    if (this.state === "auto" && (this.keys.size || this.thrustHeld)) {
       if (this.filming) this.glide();
       this.state = "free"; // any control input takes the stick back
       this.vel.copy(Ld.position).sub(this.prev).divideScalar(Math.max(dt, 1e-3));
@@ -1188,7 +1188,7 @@ export class Pilot {
       this.carry.k = carrier ? 1 : 0;
       this.carry.rest.set(0, 0, 0);
     }
-    if (this.state === "landed" && this.active && k("KeyW", "KeyR")) this.liftOff();
+    if (this.state === "landed" && this.active && (k("KeyW", "KeyR") || this.thrustHeld)) this.liftOff();
     else if (this.departing && ((this.state === "launch" ? this.launch.t > RISE[2] : this.depart.t > AWAY[2]) || this.keys.size || this.drag)) this.endDeparture();
 
     if (this.state === "scene") {
@@ -1312,7 +1312,7 @@ export class Pilot {
       const clear = 3 + this.v[8].copy(this.vel).sub(this.frame).length() * 1.2; // the faster you go, the earlier the computer starts slowing you
       const open = (this.near?.alt ?? 99) > clear && toPort > clear && Ld.position.length() - this.starR > clear + this.starR * 2;
       const push = this.fuel > 0 ? fine : RESERVE; // the reserve has no fine setting: it must still lift you off the biggest planet
-      const boost = k("ShiftLeft", "ShiftRight") && this.fuel > 0 ? (open ? BOOST * 6 : BOOST) : 1;
+      const boost = (k("ShiftLeft", "ShiftRight") || (open && this.thrustHeld)) && this.fuel > 0 ? (open ? BOOST * 6 : BOOST) : 1; // the Thrust button cruises by itself: a phone has no Shift
       const fwd = k("KeyW") + (this.thrustHeld ? 1 : 0) - k("KeyS");
       const th = this.v[2].set(k("KeyD") - k("KeyA"), k("KeyR") - k("KeyF"), -fwd).applyQuaternion(q);
       this.vel.addScaledVector(th, ACC * push * boost * dt);
@@ -1330,7 +1330,7 @@ export class Pilot {
       const sd2 = Ld.position.lengthSq();
       this.starPull = (STAR_GRAV * this.starR ** 3) / sd2;
       if (!this.assisting) this.vel.addScaledVector(this.v[3].copy(Ld.position).divideScalar(-Math.sqrt(sd2)), this.starPull * dt);
-      if (this.starPull > ACC * push && performance.now() > this.noteUntil) this.say(`The star's pull is stronger than your thrust: ${this.fuel > 0 ? "boost out with Shift" : "use Auto-dock"}.`, 2);
+      if (this.starPull > ACC * push && performance.now() > this.noteUntil) this.say(`The star's pull is stronger than your thrust: ${this.fuel > 0 && KEYS ? "boost out with Shift" : "use Auto-dock"}.`, 2);
       // near a planet "standing still" means still above its ground: the ship is carried along on the planet's orbit
       const nb = this.near, bv = nb && this.bodyVel.get(nb.b.i);
       const was = this.v[8].copy(this.frame), c = this.carry;
@@ -1869,7 +1869,7 @@ export class Pilot {
 
   /** What flying does to the camera: it slides out of a turn, drops back under thrust, and wanders round the ship when you let go. */
   private lean(dt: number, thrust: number) {
-    if (!Pilot.taught && this.help && (this.flown += this.keys.size || this.drag ? dt : 0) > 7) (Pilot.taught = true), this.setHelp(false); // seven seconds at the stick: you have it
+    if (!Pilot.taught && this.help && (this.flown += this.keys.size || this.drag || this.thrustHeld ? dt : 0) > 7) (Pilot.taught = true), this.setHelp(false); // seven seconds at the stick: you have it
     if (STILL) return;
     const soft = 1 - Math.exp(-2.6 * dt), free = this.state === "free", hold = free && this.lined ? 0 : 1;
     this.sway.lerp(this.v[5].set(this.rate.y * -0.022, this.rate.x * 0.014, 0.02 * Math.min(1, thrust) + 0.05 * this.kick).multiplyScalar(free ? hold : 0), soft);
@@ -2132,7 +2132,7 @@ export class Pilot {
       // out of view: an arrow on an oval around the middle, clear of the panels at the edges, turned toward the port (valid behind you too)
       const c = this.v[4].copy(portP).applyMatrix4(this.camera.matrixWorldInverse), a = Math.atan2(-c.y, c.x);
       mark.style.setProperty("--a", `${a}rad`);
-      mark.style.transform = `translate(${innerWidth * (0.5 + 0.24 * Math.cos(a))}px, ${this.seated ? innerHeight * (0.38 + 0.18 * Math.sin(a)) : Math.min(innerHeight * (0.47 + 0.24 * Math.sin(a)), innerHeight - 275)}px)`;
+      mark.style.transform = `translate(${innerWidth * (0.5 + 0.24 * Math.cos(a))}px, ${this.seated ? innerHeight * (0.38 + 0.18 * Math.sin(a)) : Math.min(innerHeight * (0.47 + 0.24 * Math.sin(a)), innerHeight - Math.min(275, innerHeight * 0.4))}px)`;
     }
 
     const now = performance.now();
@@ -2165,12 +2165,12 @@ export class Pilot {
       : this.state === "launch" ? this.launch.t > RISE[1] ? "" : `Altitude ${dist(Math.max(0, (this.near?.alt ?? 0) - GEAR))} · ${Math.round(speed * M)} m/s`
       : this.state === "leave" ? ""
       : this.landing ? `Landing on ${this.near!.name}`
-      : (this.near?.alt ?? 9) < 0.6 ? (this.assist ? "Landing assist: let go to settle down, hold R to hover" : "Surface approach: fine thrust") : this.assisting ? "Docking assist: holding the axis and the spin" : m.dist < 0.8 ? "Docking approach: fine thrust" : "";
+      : (this.near?.alt ?? 9) < 0.6 ? (this.assist ? `Landing assist: let go to settle down${KEYS ? ", hold R to hover" : ""}` : "Surface approach: fine thrust") : this.assisting ? "Docking assist: holding the axis and the spin" : m.dist < 0.8 ? "Docking approach: fine thrust" : "";
     hud.querySelector<HTMLElement>('[data-pilot="undock"]')!.hidden = this.state !== "docked";
     hud.querySelector<HTMLElement>('[data-pilot="lift"]')!.hidden = !landed;
     const down = hud.querySelector<HTMLElement>('[data-pilot="land"]')!;
     down.hidden = !this.canLand;
-    if (this.canLand) down.textContent = `Land on ${this.near!.name} · L`;
+    if (this.canLand) down.querySelector("[data-near]")!.textContent = this.near!.name;
     hud.querySelector<HTMLElement>('[data-pilot="auto"]')!.hidden = this.state !== "free";
     const spinBtn = hud.querySelector<HTMLElement>('[data-pilot="spin"]')!;
     spinBtn.hidden = !this.struck;

@@ -14,7 +14,7 @@ export function dedication(chain: Chain, star: System, done: (to: string, receip
   const check = () => {
     const to = tidy(input.value);
     shown.textContent = to ? `${star.name}, dedicated to ${to}` : "\u00a0";
-    error.textContent = !to || allowed(to) ? "" : "Use English letters, numbers, spaces and - ' , ! ? only.";
+    error.textContent = !to || allowed(to) ? "" : to.length > MAX_DEDICATION ? `That is too long. It can have ${MAX_DEDICATION} letters.` : "The contract can only draw English letters, numbers, spaces and - ' , ! ?";
     return to && allowed(to) ? to : null;
   };
   input.oninput = check;

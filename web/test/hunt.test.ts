@@ -11,7 +11,7 @@ import { REFUSALS, Refusal } from "../src/chain.ts";
 import type { Hunter, Rules } from "../src/chain.ts";
 import { atlas, constellation, finders, homes, results } from "../src/crew.ts";
 import { Rehearsal } from "../src/rehearsal.ts";
-import { nicknamed, tidyNickname, tidyTitle, titled } from "../src/words.ts";
+import { nicknamed, tidyNickname, tidy, titled } from "../src/words.ts";
 
 const galaxy = await Galaxy.load(readFileSync(new URL("../../kit/galaxy.wasm", import.meta.url)));
 const refused = (code: number) => (e: unknown) => e instanceof Refusal && e.code === code;
@@ -148,7 +148,7 @@ const stars_ = (seed: number, n: number) => Array.from({ length: n }, (_, i) => 
 test("an event's name follows the contract's rule", () => {
   for (const good of ["Stellar Workshop (Chennai): Day 1!", "Who's there?", "x".repeat(60)]) assert.ok(titled(good), good);
   for (const bad of ["", "  ", "!?", "a.com", "<b>", "caf\u00e9", "a & b", 'a"b', "x".repeat(61)]) assert.ok(!titled(bad), bad);
-  assert.equal(tidyTitle("  S\u00e3o Paulo &  C\u00f3digo \u2013 Amma\u2019s "), "Sao Paulo and Codigo - Amma's");
+  assert.equal(tidy("  S\u00e3o Paulo &  C\u00f3digo \u2013 Amma\u2019s "), "Sao Paulo and Codigo - Amma's");
 });
 
 test("a nickname is made to fit the contract's rule before anything is sent", () => {
