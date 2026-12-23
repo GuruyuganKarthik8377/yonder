@@ -56,6 +56,16 @@ export class Sheet {
 export const button = (label: string, props: Record<string, unknown>) => h("button.contact-button", props, label);
 export const link = (label: string, onclick: () => void) => h("button.log__link", { onclick: () => (click(), onclick()) }, label);
 
+/** Copies a link, and says so on the button that asked. */
+export async function copyLink(from: HTMLElement, url: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+    from.textContent = "Link copied";
+  } catch {
+    prompt("Copy this link:", url); // the browser refused the clipboard
+  }
+}
+
 /** Proof that something is on Stellar. */
 export const written = (chain: Chain, receipt: Receipt) =>
   h("p.receipt", {}, `Written to Stellar in ${receipt.seconds.toFixed(1)} seconds. `, chain.link(receipt) && h("a", { href: chain.link(receipt), target: "_blank", rel: "noopener" }, "See it"));

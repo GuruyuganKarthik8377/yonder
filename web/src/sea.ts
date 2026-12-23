@@ -53,6 +53,8 @@ export class Sea {
   #camera: THREE.PerspectiveCamera;
   #canvas: HTMLCanvasElement;
   #labels: HTMLElement;
+  /** How wide each tag's words are, once they have been laid out. */
+  #widths: number[] = [];
   #pix: { value: number };
   #lit: THREE.BufferAttribute;
   #outside: THREE.BufferAttribute;
@@ -138,6 +140,7 @@ export class Sea {
     const keep = new Set(this.#tags.map((t) => t.el));
     for (const el of [...this.#labels.children]) if (!keep.has(el as HTMLElement)) el.remove();
     for (const { el } of this.#tags) if (!el.isConnected) this.#labels.append(el);
+    this.#widths = [];
   }
 
   /** Joins stars with glowing lines, which draw themselves in. */
@@ -182,7 +185,7 @@ export class Sea {
     const xs = stars.map((s) => s.x - this.#centre.x), ys = stars.map((s) => s.y - this.#centre.y);
     const [l, r, b, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const tall = Math.tan((this.#camera.fov * Math.PI) / 360) * 2;
-    const far = Math.max((r - l) / (tall * this.#camera.aspect * (1 - this.#left / innerWidth)), (t - b) / (tall * (1 - this.#floor / innerHeight)), 45) * margin;
+    const far = Math.max((r - l) / (tall * this.#camera.aspect * (1 - this.#left / innerWidth)), (t - b) / (tall * (1 - this.#floor / innerHeight)), 45, this.#deep * 3) * margin; // too close, and a star's depth throws it off the middle
     Object.assign(this.#goal, { x: (l + r) / 2, y: (b + t) / 2, far: Math.min(far, 1000) });
   }
 
@@ -234,13 +237,17 @@ export class Sea {
       this.#lines.geometry.instanceCount = Math.floor(this.#drawn);
     }
     camera.updateMatrixWorld();
-    const spots = this.#tags.map((t) => this.where(t.star));
+    if (!this.#widths[0]) this.#widths = this.#tags.map(({ el }) => (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0);
+    const spots = this.#tags.map((t) => this.where(t.star)), shown: number[] = [];
     for (const [i, { el }] of this.#tags.entries()) {
       const p = spots[i];
       // A name goes to the left at the edge, or when another star is close on the right.
       el.classList.toggle("left", p.x > innerWidth - 80 || spots.some((q, j) => j !== i && q.x >= p.x && q.x - p.x < 90 && Math.abs(q.y - p.y) < 18 && (q.x > p.x || j > i)));
       el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
-      el.style.visibility = p.seen ? "" : "hidden";
+      // An event's name gives way to the ones before it, until there is room for both.
+      const clash = el.classList.contains("event") && shown.some((j) => Math.abs(spots[j].x - p.x) < (this.#widths[i] + this.#widths[j]) / 2 + 10 && Math.abs(spots[j].y - p.y) < 22);
+      if (p.seen && !clash) shown.push(i);
+      el.style.visibility = p.seen && !clash ? "" : "hidden";
     }
   }
 

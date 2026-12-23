@@ -8,9 +8,10 @@ import { clue, factsOf, matching, nextHint, patchFor, say, suggest, survey } fro
 import { Galaxy } from "yonder-kit/galaxy";
 import { keyAt, lockFor, opens, sign } from "yonder-kit/hunt";
 import { REFUSALS, Refusal } from "../src/chain.ts";
-import type { Rules } from "../src/chain.ts";
-import { constellation, finders, results } from "../src/crew.ts";
+import type { Hunter, Rules } from "../src/chain.ts";
+import { atlas, constellation, finders, homes, results } from "../src/crew.ts";
 import { Rehearsal } from "../src/rehearsal.ts";
+import { tidyTitle, titled } from "../src/words.ts";
 
 const galaxy = await Galaxy.load(readFileSync(new URL("../../kit/galaxy.wasm", import.meta.url)));
 const refused = (code: number) => (e: unknown) => e instanceof Refusal && e.code === code;
@@ -23,7 +24,7 @@ async function world() {
   const star = stars.find((s) => s.planets.length === 4)!, said = suggest(stars, star);
   const endsAt = Math.floor(Date.now() / 1000) + 600;
   const lock = await lockFor({ organiser: organiser.publicKey(), title, endsAt }, star.x, star.y);
-  const rules: Rules = { title, clue: clue(say(star, said)), lock, prize: 500_000_000n, places: 2, endsAt, minStars: 0 };
+  const rules: Rules = { title, clue: clue(say(star, said)), lock, prize: 500_000_000n, places: 2, endsAt, minStars: 0, listed: true };
   const { id } = await chain.createHunt(organiser, rules);
   return { chain, organiser, stars, star, said, rules, id };
 }
@@ -34,7 +35,8 @@ test("a hunt from the clue to the constellation", async () => {
   const crew = ["Ana", "Ben", "Cem"].map((name) => ({ name, key: Keypair.random() }));
   for (const [i, p] of crew.entries()) {
     await chain.join(p.key, id, p.name);
-    await chain.claim(p.key, stars[i * 100]);
+    mock.timers.tick(10_000);
+    await chain.settle(p.key, id, stars[i * 100]);
   }
 
   // Ana reads the clue, visits every star that fits, and finds one that opens.
@@ -69,7 +71,7 @@ test("a hunt from the clue to the constellation", async () => {
   const end = (await chain.snapshot(id))!;
   assert.equal(await opens(terms, end.hunt.lock, end.revealed!.x, end.revealed!.y), true);
   assert.deepEqual(finders(end.crew).map((p) => p.nickname), ["Ana", "Ben"]);
-  assert.deepEqual(results(end.crew), { joined: 3, settled: 3, found: 2, typical: 105 });
+  assert.deepEqual(results(end.crew), { joined: 3, settled: 3, found: 2, settling: 10, typical: 130 });
   assert.equal(constellation(end.crew.map((p) => p.home!)).length, 2);
   mock.timers.reset();
 });
@@ -88,7 +90,9 @@ test("the stand-in refuses what the contract refuses", async () => {
   for (const bad of ["", "   ", "<b>", "x".repeat(21)]) await assert.rejects(chain.join(ana, id, bad), refused(5));
   await chain.join(ana, id, "Ana");
   await assert.rejects(chain.join(ana, id, "Ana"), refused(9));
-  await chain.claim(ana, stars[0]);
+  await chain.settle(ana, id, stars[0]);
+  await assert.rejects(chain.settle(ana, id, stars[1]), refused(21));
+  await assert.rejects(chain.settle(ben, id, stars[1]), refused(10));
   await assert.rejects(chain.claim(ben, stars[0]), refused(2));
   await assert.rejects(chain.solve(ben, id, new Uint8Array(64)), refused(10));
   assert.deepEqual([...(await chain.claimed([stars[0], stars[1]]))], [`${stars[0].x},${stars[0].y}`]);
@@ -110,6 +114,43 @@ test("a constellation reaches every star with the shortest lines", () => {
   assert.equal(lines.reduce((n, [a, b]) => n + Math.abs(a.x - b.x), 0), 30);
 });
 
+test("a home stays when its owner claims another star, and says where it was won", async () => {
+  const { chain, id, stars, rules } = await world(), ana = Keypair.random(), other = stars[7];
+  await chain.join(ana, id, "Ana");
+  await chain.settle(ana, id, stars[0]);
+  await chain.claim(ana, other);
+  const [event] = await chain.gatherings();
+  assert.deepEqual(event.crew[0].home, { x: stars[0].x, y: stars[0].y });
+  const [plain, won] = [await chain.discovery(other), await chain.discovery(stars[0])];
+  assert.deepEqual([plain!.event, won!.event, won!.hunt], [null, rules.title, id]);
+
+  const { id: hidden } = await chain.createHunt(ana, { ...rules, listed: false });
+  assert.deepEqual((await chain.gatherings()).map((g) => g.hunt.id), [id]);
+  assert.equal((await chain.snapshot(hidden))!.hunt.listed, false);
+});
+
+test("stars far outside a hunt's patch stay out of its picture", () => {
+  const at = (x: number, y: number) => ({ home: { x, y } }) as Hunter;
+  assert.deepEqual(homes([at(10, 10), at(900_000, 3), { home: null } as Hunter, at(-140, 0)], { x: 0, y: 0 }), [{ x: 10, y: 10 }, { x: -140, y: 0 }]);
+});
+
+test("the map of events keeps every constellation's shape, and none overlap", () => {
+  const groups = Array.from({ length: 40 }, (_, i) => stars_(i, 1 + (i * 7) % 60)), map = atlas(groups);
+  const middle = map.map((g) => ({ x: g.reduce((n, s) => n + s.x, 0) / g.length, y: g.reduce((n, s) => n + s.y, 0) / g.length }));
+  for (let i = 0; i < map.length; i++) for (let j = 0; j < i; j++) for (const a of map[i]) for (const b of map[j]) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 4, `${i} touches ${j}`);
+  const [a, b, c] = groups[9], [p, q, r] = map[9], size = Math.hypot(a.x - b.x, a.y - b.y) / Math.hypot(p.x - q.x, p.y - q.y);
+  assert.ok(Math.abs(Math.hypot(b.x - c.x, b.y - c.y) / Math.hypot(q.x - r.x, q.y - r.y) - size) < 1e-6 * size);
+  assert.ok(Math.hypot(middle[0].x, middle[0].y) < 25);
+  assert.deepEqual(atlas([[{ x: 5, y: 9 }]]), [[{ x: 0, y: 0 }]]);
+});
+const stars_ = (seed: number, n: number) => Array.from({ length: n }, (_, i) => ({ x: seed * 5000 + ((i * 7919 + seed) % 301), y: (i * 104_729 + seed * 31) % 301 }));
+
+test("an event's name follows the contract's rule", () => {
+  for (const good of ["Stellar Workshop (Chennai): Day 1!", "Who's there?", "x".repeat(60)]) assert.ok(titled(good), good);
+  for (const bad of ["", "  ", "!?", "a.com", "<b>", "caf\u00e9", "a & b", 'a"b', "x".repeat(61)]) assert.ok(!titled(bad), bad);
+  assert.equal(tidyTitle("  S\u00e3o Paulo &  C\u00f3digo \u2013 Amma\u2019s "), "Sao Paulo and Codigo - Amma's");
+});
+
 test("results count only what happened", () => {
-  assert.deepEqual(results([]), { joined: 0, settled: 0, found: 0, typical: null });
+  assert.deepEqual(results([]), { joined: 0, settled: 0, found: 0, settling: null, typical: null });
 });

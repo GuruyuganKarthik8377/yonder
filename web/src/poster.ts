@@ -1,6 +1,6 @@
 // The group's constellation as a picture to keep.
 import type { Place, Snapshot } from "./chain.ts";
-import { constellation, finders } from "./crew.ts";
+import { constellation, finders, homes } from "./crew.ts";
 import type { Patch } from "./live.ts";
 import { plural } from "./ui.ts";
 
@@ -13,7 +13,8 @@ export function poster({ hunt, crew }: Snapshot, { stars, centre, around }: Patc
   g.fillRect(0, 0, W, H);
 
   // Fit the constellation into the upper part of the page.
-  const named = crew.filter((p) => p.home).map((p) => ({ name: p.nickname, place: p.place, ...p.home! }));
+  const near = new Set(homes(crew, centre));
+  const named = crew.filter((p) => p.home && near.has(p.home)).map((p) => ({ name: p.nickname, place: p.place, ...p.home! }));
   const xs = named.map((p) => p.x), ys = named.map((p) => p.y);
   const [cx, cy] = named.length ? [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2] : [centre.x, centre.y];
   const span = Math.max(40, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));

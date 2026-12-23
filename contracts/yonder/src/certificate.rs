@@ -62,8 +62,8 @@ pub fn uri(env: &Env, id: u64) -> Result<String, Error> {
     Ok(String::from_bytes(env, uri.bytes()))
 }
 
-/// SEP-50's metadata. The only words a player chose are a dedication's, and it
-/// cannot hold a mark that needs escaping.
+/// SEP-50's metadata. The only words people chose are a dedication's and an
+/// event's title, and neither can hold a mark that needs escaping.
 fn describe<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System, svg: &[u8]) {
     let class = s.star.class;
     out.str(r#"{"name":""#)
@@ -106,11 +106,19 @@ fn describe<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System
             .words(to)
             .str(r#""}"#);
     }
+    if let Some(event) = &found.claim.event {
+        out.str(r#",{"trait_type":"Event","value":""#)
+            .words(event)
+            .str(r#""}"#);
+    }
+    out.str(r#",{"trait_type":"Date","value":""#)
+        .date(found.claim.at)
+        .str(r#""}"#);
     out.str("]}");
 }
 
 /// Where the star stands on the card.
-const SUN: (i64, i64) = (320, 136);
+const SUN: (i64, i64) = (320, 131);
 
 /// Draws a 640 x 400 card: the star rising in the middle, and its planets where
 /// they were when it was claimed. Orbits are evenly spaced and seen from a
@@ -203,7 +211,7 @@ fn draw<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System) {
 
     // The frame. The rarer the star, the further its corners reach.
     let reach = 18 + 16 * rank;
-    out.str("</g><g fill='none' stroke='#ffe3bd' stroke-opacity='.25'><path d='M14 14h612v372H14zM40 324h560'/><path stroke-opacity='1' stroke-width='2' stroke='")
+    out.str("</g><g fill='none' stroke='#ffe3bd' stroke-opacity='.25'><path d='M14 14h612v372H14zM40 330h560'/><path stroke-opacity='1' stroke-width='2' stroke='")
         .str(frame)
         .str("' d='");
     for (x, y, across, down) in [
@@ -224,38 +232,48 @@ fn draw<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System) {
         .upper(class.rarity())
         .str("</text>");
     if let Some((planets, _)) = line {
-        out.text(320, 233, 13, 4, GOLD)
+        out.text(320, 224, 13, 4, GOLD)
             .num(planets as i64)
             .str(" PLANETS IN LINE</text>");
     }
     let name = s.name.as_str();
-    let size = if name.len() > 11 { 38 } else { 48 };
+    let size = if name.len() > 11 { 38 } else { 44 };
     let dedicated_to = &found.claim.dedicated_to;
-    let y = if dedicated_to.is_some() { 280 } else { 288 };
+    let y = if dedicated_to.is_some() { 268 } else { 278 };
     out.str("<g font-weight='200'>")
         .text(320, y, size, 9, "#fff6e8")
         .upper(name)
         .str("</text></g>");
-    if let Some(to) = dedicated_to {
-        out.text(320, 307, 18, 0, "#ffe3bd")
+    let (y, size) = if let Some(to) = dedicated_to {
+        out.text(320, 316, 16, 0, "#ffe3bd")
             .str("Dedicated to ")
             .words(to)
             .str("</text>");
+        (293, 14)
+    } else {
+        (306, 15)
+    };
+    out.text(320, y, size, 0, "#f3eee6").str("Discovered ");
+    if let Some(event) = &found.claim.event {
+        out.str("at ").words(event).str(", ");
+    } else {
+        out.str("on ");
     }
+    out.date(found.claim.at).str("</text>");
 
     // The record, along the foot.
-    out.str("<g text-anchor='start' font-size='10' letter-spacing='2' fill='#c2b09a'><text x='40' y='345'>STAR</text><text x='204' y='345'>PLACE</text><text x='364' y='345'>DISCOVERED BY</text><text x='520' y='345'>LEDGER</text></g><g text-anchor='start' font-size='16' font-weight='400' fill='#f3eee6'><text x='40' y='368'>")
+    out.str("<g text-anchor='start' font-size='10' letter-spacing='2' fill='#c2b09a'><text x='40' y='350'>STAR</text><text x='204' y='350'>PLACE</text><text x='364' y='350'>DISCOVERED BY</text><text x='520' y='350'>LEDGER</text></g><g text-anchor='start' font-size='16' font-weight='400' fill='#f3eee6'><text x='40' y='372'>")
         .str(class.letter().encode_utf8(&mut [0; 4]))
         .num(s.star.subclass)
         .str(" ")
         .str(class.kind())
-        .str("</text><text x='204' y='368'>")
+        .str("</text><text x='204' y='372'>")
         .num(found.x.into())
         .str(", ")
         .num(found.y.into())
-        .str("</text><text x='364' y='368'>")
+        .str("</text><text x='364' y='372'>")
         .address(&found.claim.pilot)
-        .str("</text><text x='520' y='368'>")
+        .str("</text><text x='520' y='372'>")
         .num(ledger.into())
         .str("</text></g></svg>");
 }
@@ -377,6 +395,23 @@ impl<const N: usize> Text<N> {
         self.push(&full[..5]).push(b"...").push(&full[52..])
     }
 
+    /// A moment in Unix seconds as its day in UTC, such as `28 Dec 2026`. The
+    /// sum counts in years that begin in March, so that a leap day comes last.
+    fn date(&mut self, at: u64) -> &mut Self {
+        let days = at / 86_400 + 719_468;
+        let (era, day) = (days / 146_097, days % 146_097);
+        let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+        let day = day - (365 * year + year / 4 - year / 100);
+        let month = (5 * day + 2) / 153; // 0 is March
+        let new_year = u64::from(month >= 10);
+        let name = &"MarAprMayJunJulAugSepOctNovDecJanFeb"[3 * month as usize..][..3];
+        self.num((day - (153 * month + 2) / 5 + 1) as i64)
+            .str(" ")
+            .str(name)
+            .str(" ")
+            .num((400 * era + year + new_year) as i64)
+    }
+
     fn words(&mut self, words: &String) -> &mut Self {
         let n = words.len() as usize;
         words.copy_into_slice(&mut self.buf[self.len..][..n]);
@@ -396,4 +431,10 @@ impl<const N: usize> Text<N> {
         }
         self
     }
+}
+
+#[cfg(test)]
+pub(crate) fn day(at: u64) -> std::string::String {
+    let mut text = Text::<16>::new();
+    std::string::String::from_utf8(text.date(at).bytes().to_vec()).unwrap()
 }

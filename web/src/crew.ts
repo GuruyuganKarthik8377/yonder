@@ -1,4 +1,5 @@
 // Working things out from a hunt's crew.
+import { REACH } from "yonder-kit/clue";
 import type { Hunter, Place } from "./chain.ts";
 
 /** Joins stars into one constellation: the shortest set of lines that reaches
@@ -23,17 +24,43 @@ export interface Results {
   joined: number;
   settled: number;
   found: number;
-  /** Median seconds from joining to finding the star; null if nobody did. */
+  /** Median seconds from joining to claiming a star, and to finding the hidden
+   *  one; null if nobody did. */
+  settling: number | null;
   typical: number | null;
 }
 export function results(crew: Hunter[]): Results {
-  const times = crew.filter((p) => p.place).map((p) => p.solvedAt - p.joinedAt).sort((a, b) => a - b), mid = times.length >> 1;
+  const settled = crew.filter((p) => p.home), found = crew.filter((p) => p.place);
   return {
     joined: crew.length,
-    settled: crew.filter((p) => p.home).length,
-    found: times.length,
-    typical: times.length ? (times.length % 2 ? times[mid] : (times[mid - 1] + times[mid]) / 2) : null,
+    settled: settled.length,
+    found: found.length,
+    settling: median(settled.map((p) => p.settledAt - p.joinedAt)),
+    typical: median(found.map((p) => p.solvedAt - p.joinedAt)),
   };
+}
+function median(of: number[]): number | null {
+  const n = [...of].sort((a, b) => a - b), mid = n.length >> 1;
+  return n.length ? (n.length % 2 ? n[mid] : (n[mid - 1] + n[mid]) / 2) : null;
+}
+
+/** The home stars of a crew. A script could claim one far outside the hunt's
+ *  patch of galaxy, and those are left out of the picture. */
+export const homes = (crew: Hunter[], centre: Place): Place[] =>
+  crew.flatMap((p) => (p.home && Math.max(Math.abs(p.home.x - centre.x), Math.abs(p.home.y - centre.y)) <= REACH ? [p.home] : []));
+
+/** How far apart the map of events sets its constellations, and the widest one. */
+const SPACING = 32, WIDE = 21;
+
+/** Lays constellations out from the middle of one map, each in its true shape.
+ *  Only where a whole one sits is made up. */
+export function atlas(groups: Place[][]): Place[][] {
+  return groups.map((stars, i) => {
+    const xs = stars.map((s) => s.x), ys = stars.map((s) => s.y), mid = (n: number[]) => (Math.min(...n) + Math.max(...n)) / 2;
+    const [mx, my] = [mid(xs), mid(ys)], far = Math.max(1, ...stars.map((s) => Math.hypot(s.x - mx, s.y - my)));
+    const size = Math.min(WIDE, 7 + 2.5 * Math.sqrt(stars.length)) / far, out = SPACING * Math.sqrt(i ? i + 0.5 : 0), turn = i * 2.399963;
+    return stars.map((s) => ({ x: Math.cos(turn) * out + (s.x - mx) * size, y: Math.sin(turn) * out + (s.y - my) * size }));
+  });
 }
 
 export const finders = (crew: Hunter[]) => crew.filter((p) => p.place).sort((a, b) => a.place - b.place);

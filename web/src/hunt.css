@@ -187,3 +187,32 @@ body:has(.hunt.unveiling) .vignette { opacity: 0; }
 .dedicate .dedicated { margin: 0; color: #ffcf6a; font-size: 17px; }
 .almanac + .note { margin-top: 16px; }
 #modalBody h3 { margin: 20px 0 4px; color: #ffcf6a; font: 400 15px/1.4 var(--para); }
+
+/* ---------- an event's report, and the map of events ---------- */
+.hunt .report { width: 31rem; }
+.hunt .report h1 { margin-top: 6px; font-size: 32px; font-weight: 200; overflow-wrap: anywhere; }
+.hunt .report header p:last-child { margin-top: 6px; color: var(--soft); }
+.figures { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 14px; margin: 0; padding: 14px 0; border-block: 1px solid var(--hair); }
+.figures div { display: grid; align-content: start; }
+.figures dd { margin: 0; color: var(--gold); font-size: 30px; font-weight: 200; line-height: 1.1; white-space: nowrap; }
+.figures dt { color: var(--soft); font-size: 13px; }
+.report table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.report :is(th, td) { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--hair); font-weight: 400; text-align: left; }
+.report th { color: var(--soft); font-size: 13px; }
+#tags .event b { left: 0; top: 14px; translate: -50% 0; max-width: 15em; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.06em; }
+#tags .event.left b { right: auto; }
+.finale .row { justify-content: center; }
+.finale .row a { margin-top: 1vh; pointer-events: auto; }
+@media (max-width: 760px) { .hunt .report { width: auto; } .figures { grid-template-columns: 1fr 1fr; } }
+
+/* ---------- what you just did ---------- */
+.hunt .steps { display: flex; gap: 6px; }
+.steps i { flex: 1; height: 2px; background: var(--hair); transition: background 0.4s; }
+.steps .now { background: #fffaf2; } .steps .done { background: var(--gold); }
+.guesses { display: grid; gap: 8px; }
+.guesses button { min-height: 46px; padding: 10px 14px; border: 1px solid var(--hair); color: var(--text); font: 400 16px/1.35 var(--para); text-align: left; transition: border-color 0.3s, opacity 0.3s, background 0.3s; }
+.guesses button:not(:disabled):hover { border-color: var(--gold); background: rgba(255, 220, 170, 0.08); }
+.guesses .right { border-color: var(--hab); color: var(--hab); }
+.guesses .right::after { content: "✓"; float: right; }
+.guesses .wrong { opacity: 0.6; } .guesses .out { opacity: 0.35; }
+.hunt .told { animation: rise 0.6s ease-out; }

@@ -3,7 +3,7 @@
 use soroban_sdk::String;
 
 /// The longest text [`plain`] can check.
-const ROOM: usize = 40;
+const ROOM: usize = 60;
 
 pub fn fits(text: &String, max: u32) -> bool {
     (1..=max).contains(&text.len())

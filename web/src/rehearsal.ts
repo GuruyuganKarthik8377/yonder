@@ -4,12 +4,13 @@
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { answer } from "yonder-kit/hunt";
 import { Refusal, spot } from "./chain.ts";
-import type { Chain, Discovery, Hunter, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import type { Chain, Discovery, Gathering, Hunter, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 
 interface Saved {
   hunts: (Omit<Snapshot, "hunt"> & { hunt: Omit<Snapshot["hunt"], "lock" | "prize"> & { lock: number[]; prize: string } })[];
   claims: Record<string, string>;
   dedications?: Record<string, string>;
+  events?: Record<string, { at: number; hunt: number; event: string }>;
   pilots: Record<string, { stars: number; home: Place }>;
 }
 type Store = Pick<Storage, "getItem" | "setItem">;
@@ -35,18 +36,17 @@ export class Rehearsal implements Chain {
     const saved = this.#load();
     const value = work(saved, Math.floor(Date.now() / 1000));
     this.#store.setItem(KEY, JSON.stringify(saved));
-    return { hash: "rehearsal", seconds: this.#delay / 1000, value };
+    return { hash: "rehearsal", seconds: this.#delay / 1000, fee: 0, value };
   }
 
   async snapshot(id: number): Promise<Snapshot | null> {
-    const { hunts, pilots } = this.#load();
-    const h = hunts[id];
-    if (!h) return null;
-    return {
-      ...h,
-      hunt: { ...h.hunt, lock: new Uint8Array(h.hunt.lock), prize: BigInt(h.hunt.prize) },
-      crew: h.crew.map((p) => ({ ...p, home: pilots[p.address]?.home ?? null })),
-    };
+    const h = this.#load().hunts[id];
+    return h ? { ...h, hunt: { ...h.hunt, lock: new Uint8Array(h.hunt.lock), prize: BigInt(h.hunt.prize) } } : null;
+  }
+
+  async gatherings(): Promise<Gathering[]> {
+    const all = await Promise.all(this.#load().hunts.map((_, id) => this.snapshot(id)));
+    return all.filter((s) => s !== null && s.hunt.listed).reverse() as Gathering[];
   }
 
   async claimed(stars: Place[]) {
@@ -55,12 +55,15 @@ export class Rehearsal implements Chain {
   }
 
   async discovery(star: Place): Promise<Discovery | null> {
-    const { claims, dedications } = this.#load(), pilot = claims[spot(star)];
-    return pilot ? { pilot, ledger: 0, points: 0, beacon: null, dedicatedTo: dedications?.[spot(star)] ?? null } : null;
+    const pilot = this.#load().claims[spot(star)];
+    return pilot ? { pilot, ledger: 0, points: 0, beacon: null, ...this.#story(star) } : null;
+  }
+  #story(star: Place) {
+    const { dedications, events } = this.#load();
+    return { dedicatedTo: dedications?.[spot(star)] ?? null, ...(events?.[spot(star)] ?? { at: 0, hunt: null, event: null }) };
   }
   async sky(address: string) {
-    const { dedications } = this.#load();
-    return (await this.news()).filter((c) => c.pilot === address).map((c) => ({ ...c, beacon: null, dedicatedTo: dedications?.[spot(c)] ?? null }));
+    return (await this.news()).filter((c) => c.pilot === address).map((c) => ({ ...c, beacon: null, ...this.#story(c) }));
   }
   async pilot(address: string): Promise<Pilot> {
     const p = this.#load().pilots[address];
@@ -96,16 +99,27 @@ export class Rehearsal implements Chain {
     if (h.crew.some((p) => p.address === address)) throw new Refusal(9);
     if (!/^[A-Za-z0-9 _-]{1,20}$/.test(nickname) || !/[A-Za-z0-9]/.test(nickname)) throw new Refusal(5);
     if ((s.pilots[address]?.stars ?? 0) < h.hunt.minStars) throw new Refusal(16);
-    h.crew.push({ address, nickname, joinedAt: now, place: 0, solvedAt: 0, home: null } satisfies Hunter);
+    h.crew.push({ address, nickname, joinedAt: now, place: 0, solvedAt: 0, home: null, settledAt: 0 } satisfies Hunter);
     h.hunt.players++;
   });
 
-  claim = (pilot: Keypair, star: Place) => this.#change((s) => {
+  claim = (pilot: Keypair, star: Place) => this.#change((s) => this.#claim(s, pilot, star));
+  #claim(s: Saved, pilot: Keypair, star: Place) {
     if (s.claims[spot(star)]) throw new Refusal(2);
     if (!this.#exists(star.x, star.y)) throw new Refusal(1);
     const address = pilot.publicKey();
     s.claims[spot(star)] = address;
     s.pilots[address] = { stars: (s.pilots[address]?.stars ?? 0) + 1, home: { x: star.x, y: star.y } };
+  }
+
+  settle = (player: Keypair, id: number, star: Place) => this.#change((s, now) => {
+    const h = open(s, id, now), me = h.crew.find((p) => p.address === player.publicKey());
+    if (!me) throw new Refusal(10);
+    if (me.home) throw new Refusal(21);
+    this.#claim(s, player, star);
+    me.home = { x: star.x, y: star.y };
+    me.settledAt = now;
+    s.events = { ...s.events, [spot(star)]: { at: now, hunt: id, event: h.hunt.title } };
   });
 
   dedicate = (pilot: Keypair, star: Place, to: string) => this.#change((s) => {

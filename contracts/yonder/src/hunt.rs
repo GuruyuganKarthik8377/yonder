@@ -23,8 +23,9 @@ use soroban_sdk::{
     BytesN, Env, String, Vec,
 };
 
+use crate::certificate;
 use crate::error::Error;
-use crate::star;
+use crate::star::{self, Claim};
 use crate::store::{self, Key};
 use crate::words::{fits, plain};
 
@@ -50,6 +51,7 @@ pub struct Place {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewHunt {
+    /// The event's name. It goes on every certificate earned there.
     pub title: String,
     pub clue: String,
     /// The public key only someone at the hidden star can sign for.
@@ -67,6 +69,9 @@ pub struct NewHunt {
     /// How many certificates of discovery a player needs to join. 0 lets
     /// everyone in.
     pub min_stars: u32,
+    /// Whether the website may show it on the map of events. Everything about a
+    /// hunt is public either way.
+    pub listed: bool,
 }
 
 #[contracttype]
@@ -96,6 +101,10 @@ pub struct Player {
     pub address: Address,
     pub nickname: String,
     pub joined_at: u64,
+    /// The certificate they earned here, for their home star.
+    pub home: Option<u64>,
+    /// When they claimed it; 0 until then.
+    pub settled_at: u64,
     /// 1 for the first finder, 2 for the second; 0 while still looking.
     pub place: u32,
     /// When they found the star; 0 while still looking.
@@ -152,7 +161,8 @@ pub fn create(env: &Env, organiser: Address, rules: NewHunt) -> Result<u32, Erro
     if rules.ends_at <= now || rules.ends_at - now > MAX_SECONDS {
         return Err(Error::BadEnd);
     }
-    if !fits(&rules.title, MAX_TITLE) || !fits(&rules.clue, MAX_CLUE) {
+    // A title is drawn on certificates, so it follows a dedication's rules.
+    if !plain(&rules.title, MAX_TITLE, b"-',!?:()") || !fits(&rules.clue, MAX_CLUE) {
         return Err(Error::BadText);
     }
     if rules.prize < 0 || rules.places == 0 || rules.places > MAX_PLACES {
@@ -209,6 +219,8 @@ pub fn join(env: &Env, id: u32, player: Address, nickname: String) -> Result<(),
         address: player.clone(),
         nickname,
         joined_at: env.ledger().timestamp(),
+        home: None,
+        settled_at: 0,
         place: 0,
         solved_at: 0,
     };
@@ -224,6 +236,21 @@ pub fn join(env: &Env, id: u32, player: Address, nickname: String) -> Result<(),
     }
     .publish(env);
     Ok(())
+}
+
+pub fn settle(env: &Env, id: u32, player: Address, x: i32, y: i32) -> Result<Claim, Error> {
+    let hunt = open(env, id)?;
+    let key = Key::Player(id, player.clone());
+    let mut row: Player = store::get(env, &key).ok_or(Error::NotJoined)?;
+    if row.home.is_some() {
+        return Err(Error::AlreadySettled);
+    }
+    // This checks the player's signature.
+    let claim = star::claim(env, player, x, y, Some((id, hunt.rules.title)))?;
+    row.home = Some(certificate::id(x, y));
+    row.settled_at = claim.at;
+    store::set(env, &key, &row);
+    Ok(claim)
 }
 
 pub fn solve(env: &Env, id: u32, player: Address, signature: BytesN<64>) -> Result<u32, Error> {

@@ -433,12 +433,12 @@ function flagLine(): string {
   const err = claimState.error ? ` <span class="err">${esc(claimState.error)}</span>` : "";
   if (disco === undefined) return unread ? `<span class="err">${esc(unread)}</span> Exploring still works.` : `<span class="pending">Reading Stellar</span>`;
   if (disco) {
-    const { pilot, ledger, beacon, dedicatedTo } = disco;
+    const { pilot, ledger, beacon, dedicatedTo, event } = disco, where = event ? ` at ${esc(event)},` : "";
     const days = beacon ? ` Its beacon shines for ${count(Math.round(beacon.daysLeft), "more day")}.` : "";
     const to = dedicatedTo ? ` Dedicated to ${esc(dedicatedTo)}.` : "";
     return pilot === myAddress()
-      ? `Your flag flies here, planted in ledger ${fmt(ledger)} for ${count(disco.points, "point")}.${to}${days}${err}`
-      : `Discovered by <a href="#/sky/${esc(pilot)}">${esc(short(pilot))}</a> in ledger ${fmt(ledger)}.${to}${days}${err}`;
+      ? `Your flag flies here, planted${where} in ledger ${fmt(ledger)} for ${count(disco.points, "point")}.${to}${days}${err}`
+      : `Discovered by <a href="#/sky/${esc(pilot)}">${esc(short(pilot))}</a>${where} in ledger ${fmt(ledger)}.${to}${days}${err}`;
   }
   return `No explorer has ever claimed ${esc(s.name)}. It is ${esc(s.star.rarity.toLowerCase())}, and worth ${count(points(s), "point")}. Claiming is free and needs no wallet.${err}`;
 }
@@ -1052,7 +1052,7 @@ function bringModal(code = "") {
 }
 function howModal() {
   openModal("How to play", `<p><b>Explore.</b> Scroll or press the down arrow to travel. At a star, fly the lander, visit its planets, or claim it: the first to claim a star is its discoverer for good.</p>
-    <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once.</p>
+    <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once, and the stars everyone claims stay on the <a class="log__link" href="#/events">map of events</a>.</p>
     <p><b>Come back.</b> Every day one star is hidden for the whole world to find, in six jumps. <a class="log__link" href="#/daily">Play the Daily Star</a></p>
     <p><b>Look up.</b> Every shooting star is a real transaction on Stellar, seconds old. A long golden one is somebody claiming a star in Yonder.</p>
     <p><b>Catch an alignment.</b> Planets move one day with every ledger. Claim a star as three or more of its planets line up, and its certificate is marked for good.</p>
@@ -1314,14 +1314,14 @@ function bindJourney() {
 /** Back to the title, from anywhere. */
 const home = () => (history.replaceState(null, "", location.pathname + location.search), location.reload());
 
-const HUNT = /^#\/(?:(play|organise|run|screen|daily)(?:\/(\d{1,9}))?|(sky)(?:\/(G[A-Z2-7]{55}))?)$/;
+const HUNT = /^#\/(?:(play|organise|run|screen|daily|report|events)(?:\/(\d{1,9}))?|(sky)(?:\/(G[A-Z2-7]{55}))?)$/;
 /** A hunt's pages take the stage instead of the journey. */
 async function hunt(page: string, id: number | string) {
   document.body.classList.add("hunting", `hunting--${page}`);
   if (page === "play" && localStorage.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
-  const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily), sky: () => import("./sky.ts").then((m) => m.sky) };
+  const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily), sky: () => import("./sky.ts").then((m) => m.sky), report: () => import("./report.ts").then((m) => m.report), events: () => import("./events.ts").then((m) => m.events) };
   const root = $("hunt"), status = $("status"), slow = setTimeout(() => (status.textContent = "Stellar is slow. Still trying"), PATIENCE);
-  status.textContent = page === "daily" ? "Hiding today's star" : page === "sky" ? "Joining the stars" : "Finding the hunt";
+  status.textContent = page === "daily" ? "Hiding today's star" : page === "sky" || page === "events" ? "Joining the stars" : "Finding the hunt";
   try {
     const [show, c] = await Promise.all([pages[page as keyof typeof pages](), openChain(cosmos)]);
     if (c.rehearsal) document.body.classList.add("rehearsing");
@@ -1366,7 +1366,7 @@ async function boot() {
   tilt(stage);
   tickSim();
   // A room full of phones shares one address, and Stellar limits questions by address: there, only the big screen asks.
-  if (!route || ["daily", "screen", "sky"].includes(route[1])) pulse(NETWORK, CONTRACT, (b, sec) => {
+  if (!route || ["daily", "screen", "sky", "report", "events"].includes(route[1])) pulse(NETWORK, CONTRACT, (b, sec) => {
     stage.meteors.fall(b.transactions, b.claims, sec);
     $("skyNote").hidden = false;
   });

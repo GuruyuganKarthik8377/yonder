@@ -9,9 +9,9 @@ import { dedication } from "./dedicate.ts";
 import type { Helm } from "./helm.ts";
 import { pageUrl } from "./live.ts";
 import { guest, hasGuest } from "./session.ts";
-import { about, button, Certificate, colours, link, Sheet } from "./sheet.ts";
+import { about, button, Certificate, colours, copyLink, link, Sheet } from "./sheet.ts";
 import { wash } from "./show.ts";
-import { h, plural } from "./ui.ts";
+import { dayText, h, plural } from "./ui.ts";
 
 interface Mine extends Claimed {
   star: System;
@@ -37,11 +37,11 @@ export async function sky(root: HTMLElement, helm: Helm, address: string) {
   root.replaceChildren(h("div.hunt__bar", {}, h("span", {}, own ? "Your sky" : `The sky of ${short(address)}`), h("span", {}, stars.length ? plural(stars.length, "star") : "")), sheet);
   let open: Mine | null = null, dedicating = false;
 
-  const marks = (s: Mine) => [s.aligned > 0 && `${s.aligned} planets in line`, s.dedicatedTo && `for ${s.dedicatedTo}`, s.beacon && s.beacon.brightness < 0.6 && "beacon fading"].filter(Boolean).join(" · ");
+  const marks = (s: Mine) => [s.aligned > 0 && `${s.aligned} planets in line`, s.dedicatedTo && `for ${s.dedicatedTo}`, s.event && `at ${s.event}`, s.beacon && s.beacon.brightness < 0.6 && "beacon fading"].filter(Boolean).join(" · ");
 
   function all() {
     const classes = new Set(stars.map((s) => s.star.star.cls)), points = stars.reduce((n, s) => n + s.points, 0), lined = stars.filter((s) => s.aligned).length;
-    const share = link("Copy a link to this sky", () => void copy(share, pageUrl(`sky/${address || me}`)));
+    const share = link("Copy a link to this sky", () => void copyLink(share, pageUrl(`sky/${address || me}`)));
     return [
       h("h2", {}, own ? `${plural(stars.length, "star")}, yours for good` : plural(stars.length, "star")),
       h("p", {}, [plural(points, "point"), lined && `${lined} claimed in an alignment`, `joined in the order ${own ? "you" : "they"} claimed them`].filter(Boolean).join(" · ")),
@@ -63,12 +63,12 @@ export async function sky(root: HTMLElement, helm: Helm, address: string) {
       }),
       link("Not now", () => ((dedicating = false), draw())),
     ];
-    const share = link("Copy a link", () => void copy(share, `${location.origin}${location.pathname}#cert=${spot(s.star)}`));
+    const share = link("Copy a link", () => void copyLink(share, `${location.origin}${location.pathname}#cert=${spot(s.star)}`));
     return [
       about(s.star),
-      h("p", {}, `Claimed in ledger ${s.ledger.toLocaleString("en-US")}${s.aligned ? `, as ${s.aligned} planets stood in line` : ""}.${s.dedicatedTo ? ` Dedicated to ${s.dedicatedTo}.` : ""}`),
+      h("p", {}, `Claimed ${s.event ? `at ${s.event}` : ""}${s.at ? `${s.event ? ", " : "on "}${dayText(s.at)}, ` : ""}in ledger ${s.ledger.toLocaleString("en-US")}${s.aligned ? `, as ${s.aligned} planets stood in line` : ""}.${s.dedicatedTo ? ` Dedicated to ${s.dedicatedTo}.` : ""}`),
       certificate.of(s.star, own),
-      h("div.row", {}, button("All the stars", { onclick: () => (click(), (open = null), draw()) }), own && !s.dedicatedTo && link("Dedicate it", () => ((dedicating = true), draw(), sheet.querySelector("input")!.focus())), share, h("a", { href: `#${spot(s.star)}` }, "Fly there")),
+      h("div.row", {}, button("All the stars", { onclick: () => (click(), (open = null), draw()) }), own && !s.dedicatedTo && link("Dedicate it", () => ((dedicating = true), draw(), sheet.querySelector("input")!.focus())), share, s.hunt !== null && h("a", { href: `#/report/${s.hunt}` }, "The event"), h("a", { href: `#${spot(s.star)}` }, "Fly there")),
     ];
   }
   const none = () => [
@@ -76,15 +76,6 @@ export async function sky(root: HTMLElement, helm: Helm, address: string) {
     h("p", {}, "Claim a star and it appears here. Each new one is joined to the last, until they make a constellation nobody else has."),
     h("div.row", {}, h("a.contact-button", { href: "#/daily" }, "Play the Daily Star"), h("a", { href: "#" }, "Explore Yonder")),
   ];
-
-  async function copy(from: HTMLElement, url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      from.textContent = "Link copied";
-    } catch {
-      prompt("Copy this link:", url); // the browser refused the clipboard
-    }
-  }
 
   function pick(s: Mine) {
     click();

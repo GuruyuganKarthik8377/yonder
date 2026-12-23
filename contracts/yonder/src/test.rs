@@ -1,5 +1,3 @@
-extern crate std;
-
 use std::string::ToString;
 
 use ed25519_dalek::{Signer, SigningKey};
@@ -62,6 +60,7 @@ impl World {
             places: 2,
             ends_at: START + HOUR,
             min_stars: 0,
+            listed: true,
         }
     }
 
@@ -257,12 +256,16 @@ fn every_kind_of_star_gets_a_valid_certificate() {
             continue;
         }
         w.env.cost_estimate().budget().reset_unlimited();
-        // Alignments and dedications only make the text longer.
+        // Alignments, dedications and events only make the text longer.
         let line_up = (START_LEDGER..START_LEDGER + 40_000).find(|l| s.in_line(*l) > 0);
         w.env
             .ledger()
             .set_sequence_number(line_up.unwrap_or(START_LEDGER));
-        w.yonder.claim(&ana, &x, &y);
+        let mut rules = w.rules();
+        (rules.title, rules.prize) = (w.text(&"W".repeat(60)), 0);
+        let id = w.yonder.create_hunt(&w.organiser, &rules);
+        w.yonder.join(&id, &ana, &w.text("Ana"));
+        w.yonder.settle(&id, &ana, &x, &y);
         w.yonder.dedicate(&ana, &x, &y, &w.text(&"W".repeat(40)));
         let id = w.yonder.token_id(&x, &y);
         let uri = w.yonder.token_uri(&id);
@@ -297,8 +300,13 @@ fn a_claim_during_an_alignment_is_marked() {
     }
     assert_eq!(w.yonder.aligned(&0, &0, &ALIGNED_AT), 0); // no star there
 
+    w.env.ledger().set_timestamp(1_798_416_000);
+    let mut rules = w.rules();
+    (rules.title, rules.ends_at) = (w.text("Our first workshop"), 1_798_417_000);
+    let hunt = w.yonder.create_hunt(&w.organiser, &rules);
+    w.yonder.join(&hunt, &ana, &w.text("Ana"));
     w.env.ledger().set_sequence_number(ALIGNED_AT + 11);
-    w.yonder.claim(&ana, &x, &y);
+    w.yonder.settle(&hunt, &ana, &x, &y);
     w.yonder.claim(&ana, &1, &3);
     w.env.ledger().set_sequence_number(ALIGNED_AT + 5000);
     w.yonder
@@ -306,6 +314,7 @@ fn a_claim_during_an_alignment_is_marked() {
     let certificate = |x, y| open_certificate(&w.yonder.token_uri(&w.yonder.token_id(&x, &y)));
     let (json, svg) = certificate(x, y); // the mark stays when the planets move on
     assert!(svg.contains(">3 PLANETS IN LINE<"));
+    assert!(svg.contains(">Discovered at Our first workshop, 28 Dec 2026<"));
     assert!(json.to_string().contains("Planets in line"));
     assert!(!certificate(1, 3).1.contains("IN LINE"));
     if std::env::var_os("SAMPLE").is_some() {
@@ -502,7 +511,7 @@ fn people_acting_together_do_not_collide() {
         let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
         let act = |who: &Address, name: &str, x| {
             w.yonder.join(&id, who, &w.text(name));
-            w.yonder.claim(who, &x, &3);
+            w.yonder.settle(&id, who, &x, &3);
         };
         let records = || -> std::collections::BTreeSet<std::string::String> {
             w.env.as_contract(&w.yonder.address, || {
@@ -525,6 +534,71 @@ fn people_acting_together_do_not_collide() {
     let made = records_ben_makes(false);
     assert_eq!(made.len(), 3); // his seat, his claim and his score
     assert_eq!(made, records_ben_makes(true));
+}
+
+#[test]
+fn a_star_claimed_at_an_event_says_so() {
+    let w = World::new();
+    let mut rules = w.rules();
+    rules.title = w.text("Stellar Workshop (Chennai): Day 1!");
+    rules.ends_at = START + 400 * HOUR;
+    let id = w.yonder.create_hunt(&w.organiser, &rules);
+    let [ana, ben] = ["Ana", "Ben"].map(|n| w.joined(id, n));
+    let outsider = Address::generate(&w.env);
+    let settle = |who: &Address, x| w.yonder.try_settle(&id, who, &x, &3).map(|_| ());
+    assert_eq!(settle(&outsider, 1), Err(Ok(Error::NotJoined)));
+    w.wait(40);
+    assert_eq!(settle(&ana, 1), Ok(()));
+    assert_eq!(settle(&ana, 21), Err(Ok(Error::AlreadySettled)));
+    // A refusal leaves Ben free to pick another.
+    assert_eq!(settle(&ben, 1), Err(Ok(Error::AlreadyClaimed)));
+    assert_eq!(w.yonder.players(&id, &1, &1).get(0).unwrap().home, None);
+    assert_eq!(settle(&ben, 21), Ok(()));
+
+    // Her home here stays put when she claims another star.
+    w.yonder.claim(&ana, &41213, &33836);
+    let row = w.yonder.players(&id, &0, &1).get(0).unwrap();
+    assert_eq!(row.home, Some(w.yonder.token_id(&1, &3)));
+    assert_eq!(row.settled_at - row.joined_at, 40);
+    assert_eq!(w.yonder.pilot(&ana).stars, 2);
+
+    let claim = w.yonder.claim_of(&1, &3).unwrap();
+    assert_eq!((claim.hunt, claim.event), (Some(id), Some(rules.title)));
+    assert_eq!(claim.at, START + 40);
+    let certificate = |x, y| open_certificate(&w.yonder.token_uri(&w.yonder.token_id(&x, &y)));
+    let (json, svg) = certificate(1, 3); // START is 08:00 on 15 January 2027
+    roxmltree::Document::parse(&svg).unwrap();
+    assert!(svg.contains(">Discovered at Stellar Workshop (Chennai): Day 1!, 15 Jan 2027<"));
+    let traits = json["attributes"].to_string();
+    assert!(traits.contains("Stellar Workshop (Chennai)") && traits.contains("15 Jan 2027"));
+    let (json, svg) = certificate(41213, 33836);
+    assert!(svg.contains(">Discovered on 15 Jan 2027<") && !json.to_string().contains("Event"));
+
+    w.wait(400 * HOUR);
+    let late = w.yonder.try_settle(&id, &ben, &41, &3);
+    assert_eq!(late, Err(Ok(Error::HuntOver)));
+    if std::env::var_os("SAMPLE").is_some() {
+        std::fs::create_dir_all("../../target/samples").unwrap();
+        std::fs::write("../../target/samples/event.svg", certificate(21, 3).1).unwrap();
+        w.yonder
+            .dedicate(&ana, &1, &3, &w.text("Amma, who loved the sky"));
+        std::fs::write("../../target/samples/both.svg", certificate(1, 3).1).unwrap();
+    }
+}
+
+#[test]
+fn dates_are_right() {
+    for (at, day) in [
+        (0, "1 Jan 1970"),
+        (951_782_399, "28 Feb 2000"),
+        (951_782_400, "29 Feb 2000"),
+        (1_798_675_200, "31 Dec 2026"),
+        (1_798_761_599, "31 Dec 2026"),
+        (1_798_761_600, "1 Jan 2027"),
+        (4_107_542_400, "1 Mar 2100"),
+    ] {
+        assert_eq!(crate::certificate::day(at), day);
+    }
 }
 
 #[test]
@@ -591,6 +665,8 @@ fn a_hunt_needs_sensible_rules() {
     check(&|r| r.ends_at = u64::MAX, Error::BadEnd);
     check(&|r| r.title = long(0), Error::BadText);
     check(&|r| r.title = long(61), Error::BadText);
+    check(&|r| r.title = w.text("Night & day"), Error::BadText);
+    check(&|r| r.title = w.text("<b>Night</b>"), Error::BadText);
     check(&|r| r.clue = long(281), Error::BadText);
     check(&|r| r.prize = -1, Error::BadPrize);
     check(&|r| r.places = 0, Error::BadPrize);
@@ -679,6 +755,7 @@ fn nobody_can_act_for_someone_else() {
     w.yonder.claim(&ana, &21, &3);
     w.env.set_auths(&[]); // from here on nobody has signed anything
     assert!(w.yonder.try_claim(&ana, &1, &3).is_err());
+    assert!(w.yonder.try_settle(&id, &ana, &1, &3).is_err());
     assert!(w.yonder.try_dedicate(&ana, &21, &3, &w.text("Me")).is_err());
     assert!(w.yonder.try_join(&id, &ben, &w.text("Ben")).is_err());
     assert!(w.yonder.try_solve(&id, &ana, &answer).is_err());
@@ -865,6 +942,10 @@ fn cost_of_each_call() {
     used("create_hunt");
     w.yonder.join(&id, &ana, &w.text("Ana"));
     used("join");
+    w.yonder.settle(&id, &ana, &-208, &1363);
+    used("settle");
+    w.yonder.token_uri(&w.yonder.token_id(&-208, &1363));
+    used("token_uri, from an event");
     w.yonder.hint(&id, &w.text("A comet is falling towards it"));
     used("hint");
     let answer = w.sign(&w.key, id, &ana);

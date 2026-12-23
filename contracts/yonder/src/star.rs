@@ -68,6 +68,13 @@ pub struct Claim {
     pub before: Option<u64>,
     /// Who the star is dedicated to, in the discoverer's words.
     pub dedicated_to: Option<String>,
+    /// When it was claimed, in Unix seconds.
+    pub at: u64,
+    /// The hunt it was claimed in, if any, and that hunt's title. The title is a
+    /// copy, so that a certificate still names its event when the hunt's own
+    /// record is gone.
+    pub hunt: Option<u32>,
+    pub event: Option<String>,
 }
 
 /// One star in a pilot's sky.
@@ -160,13 +167,20 @@ pub fn info(env: &Env, x: i32, y: i32) -> Option<StarInfo> {
     })
 }
 
-pub fn claim(env: &Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> {
+pub fn claim(
+    env: &Env,
+    pilot: Address,
+    x: i32,
+    y: i32,
+    hunt: Option<(u32, String)>,
+) -> Result<Claim, Error> {
     pilot.require_auth();
     let key = Key::Claim(x, y);
     if store::has(env, &key) {
         return Err(Error::AlreadyClaimed);
     }
     let points = points(&system(x, y).ok_or(Error::NoStar)?);
+    let (hunt, event) = hunt.unzip();
     let mut stats = self::pilot(env, &pilot);
     let claim = Claim {
         pilot: pilot.clone(),
@@ -174,6 +188,9 @@ pub fn claim(env: &Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> 
         points,
         before: latest(&stats),
         dedicated_to: None,
+        at: env.ledger().timestamp(),
+        hunt,
+        event,
     };
     store::set(env, &key, &claim);
 

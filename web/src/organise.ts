@@ -8,10 +8,13 @@ import type { Snapshot } from "./chain.ts";
 import { plain, Refusal, spot } from "./chain.ts";
 import { XLM } from "./config.ts";
 import type { Helm } from "./helm.ts";
-import { finders, results } from "./crew.ts";
+import { results } from "./crew.ts";
 import { stayAwake } from "./device.ts";
 import { follow, pageUrl, patch } from "./live.ts";
+import { saveSheet } from "./report.ts";
 import { keepSecret, organiser, secretOf } from "./session.ts";
+import { MAX_TITLE, tidyTitle, titled } from "./words.ts";
+import { copyLink, link as plainLink } from "./sheet.ts";
 import { busy, clockText, h, now, nth, plural, xlm } from "./ui.ts";
 
 const FACT_NAMES: Record<Fact, string> = { cls: "Kind of star", worlds: "How many worlds", living: "Worlds with life", ringed: "Rings", comet: "Comet", belt: "Asteroid belt", initial: "First letter" };
@@ -35,11 +38,12 @@ export async function organise(root: HTMLElement, helm: Helm) {
   let stars: System[] = [], star: System, said = new Set<Fact>();
 
   const field = (label: string, input: HTMLElement, help = "") => h("label.f", {}, h("span", {}, label), input, help && h("small", {}, help));
-  const title = h("input.f", { type: "text", maxLength: 60, value: "Our star hunt", required: true });
+  const title = h("input.f", { type: "text", maxLength: MAX_TITLE, placeholder: "Stellar workshop, Chennai", required: true });
   const prize = h("input.f", { type: "number", min: "0", max: "1000", step: "1", value: "50", required: true });
   const places = h("input.f", { type: "number", min: "1", max: "100", value: "3", required: true });
   const minutes = h("input.f", { type: "number", min: "2", max: "1440", value: "10", required: true });
   const holders = h("input.f", { type: "number", min: "0", max: "100", value: "0", required: true });
+  const listed = h("input", { type: "checkbox", checked: true });
   const hidden = h("div.hidden-star"), words = h("p.clue"), meter = h("p.meter"), facts = h("div.facts"), error = h("p.err", { role: "alert" });
   const create = h("button.contact-button", {}, "Open the hunt");
 
@@ -69,16 +73,17 @@ export async function organise(root: HTMLElement, helm: Helm) {
   }
 
   async function newSky() {
-    ({ stars } = await patch(galaxy, address, title.value.trim()));
+    ({ stars } = await patch(galaxy, address, tidyTitle(title.value)));
     pick();
   }
-  title.addEventListener("change", () => title.value.trim() && void newSky());
+  title.addEventListener("change", () => ((title.value = tidyTitle(title.value)), titled(title.value) && void newSky()));
 
   const submit = (e: Event) => {
     e.preventDefault();
-    error.textContent = "";
+    error.textContent = titled(title.value) ? "" : "An event's name can have English letters, numbers, spaces and - ' , ! ? : ( ).";
+    if (error.textContent) return title.focus();
     void busy(create, "Preparing your account", async (tell) => {
-      const name = title.value.trim();
+      const name = title.value;
       // The sky depends on the title, so make sure the star is in this one.
       const centre = await patchFor(address, name);
       if (Math.abs(star.x - centre.x) > 150 || Math.abs(star.y - centre.y) > 150) await newSky();
@@ -87,7 +92,7 @@ export async function organise(root: HTMLElement, helm: Helm) {
       const endsAt = Math.floor(now()) + Number(minutes.value) * 60;
       const lock = await lockFor({ organiser: address, title: name, endsAt }, star.x, star.y);
       const { id } = await chain.createHunt(key, {
-        title: name, clue: clue(say(star, said)), lock, prize: BigInt(prize.value) * XLM, places: Number(places.value), endsAt, minStars: Number(holders.value),
+        title: name, clue: clue(say(star, said)), lock, prize: BigInt(prize.value) * XLM, places: Number(places.value), endsAt, minStars: Number(holders.value), listed: listed.checked,
       });
       keepSecret(chain.contract, id, { star: { x: star.x, y: star.y }, said: [...said] });
       location.hash = `#/run/${id}`;
@@ -96,9 +101,10 @@ export async function organise(root: HTMLElement, helm: Helm) {
 
   const panel = h("section.panel", {},
     h("h1", {}, "Hide a star"),
-    h("p", {}, "Everyone in the room will race to find it. It takes about ten minutes, and nobody needs a wallet."),
+    h("p", {}, "Everyone in the room makes their first Stellar transactions, then races to find the star you hide. It takes about ten minutes, and nobody needs a wallet."),
     h("form", { onsubmit: submit },
-      h("fieldset", {}, h("legend", {}, "1 · Name the hunt"), field("Title", title, "Each title gets its own patch of the galaxy.")),
+      h("fieldset", {}, h("legend", {}, "1 · Your event"), field("Its name", title, "It goes on every certificate earned there, with the date, and each name gets its own patch of the galaxy."),
+        h("label.fact", {}, listed, "Show our constellation on the map of events")),
       h("fieldset", {}, h("legend", {}, "2 · The hidden star"), hidden, h("button.log__link", { type: "button", onclick: pick }, "Choose another star")),
       h("fieldset", {}, h("legend", {}, "3 · The clue"), words, meter, facts, h("small", {}, "Facts you leave out can be hints later.")),
       h("fieldset", {}, h("legend", {}, "4 · The prizes"), h("div.grid", {},
@@ -149,6 +155,7 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
   beside(helm, panel);
   void helm.look(star);
 
+  const shareReport = plainLink("Copy its link", () => void copyLink(shareReport, pageUrl(`report/${id}`)));
   function draw() {
     const r = results(live.crew);
     tally.textContent = [plural(r.joined, "player"), `${r.settled} with a home star`, `${r.found} of ${live.hunt.places} prizes won`, r.typical !== null && `${clockText(r.typical)} to find it, typically`].filter(Boolean).join(" · ");
@@ -177,7 +184,7 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
         }, fail).then(draw),
       }, left ? `Reveal the star and take back ${xlm(left)}` : "Reveal the star");
       finish.replaceChildren(...(!over() ? [] : done
-        ? [h("section", {}, h("h2", {}, "All done"), h("p", {}, `The star was ${star.name}. Everyone's browser can now check that the hunt was fair.`), h("button.contact-button", { onclick: () => save(live) }, "Download the results"))]
+        ? [h("section", {}, h("h2", {}, "All done"), h("p", {}, `The star was ${star.name}. Everyone's browser can now check that the hunt was fair.`), h("div.row", {}, h("a.contact-button", { href: pageUrl(`report/${id}`), target: "_blank" }, "Open the report"), shareReport, plainLink("Spreadsheet", () => saveSheet(live))), h("small", {}, "The report is a page you can send to anyone. Its numbers come straight from Stellar."))]
         : [h("section", {}, h("h2", {}, "Time is up"), end)]));
     }
   }
@@ -189,12 +196,4 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
     if (over() !== was) (was = over()), draw();
   }, 500);
   draw();
-}
-
-/** The results as a spreadsheet. */
-function save({ hunt, crew }: Snapshot) {
-  const rows = [["nickname", "address", "joined", "home star", "place", "seconds to find"],
-    ...[...finders(crew), ...crew.filter((p) => !p.place)].map((p) => [p.nickname, p.address, new Date(p.joinedAt * 1000).toISOString(), p.home ? spot(p.home) : "", p.place || "", p.place ? p.solvedAt - p.joinedAt : ""])];
-  const csv = rows.map((r) => r.map((v) => `"${v}"`).join(",")).join("\n");
-  h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `yonder-hunt-${hunt.id}.csv` }).click();
 }

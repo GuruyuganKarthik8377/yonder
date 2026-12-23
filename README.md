@@ -2,16 +2,22 @@
 
 **Ten minutes. One room. Everyone's first Stellar transaction.**
 
-An organiser hides a prize at one star in a galaxy of 640 billion. Guests scan a code on the big
-screen, claim a star of their own, work out the clue and race to find the hidden one. The contract
-pays each finder at once. At the end, everyone's stars join into the group's own constellation.
+Yonder is the opening of a beginners' Stellar workshop, for the people who run them at colleges and
+clubs. A room full of newcomers needs to do something real before the talk begins, and setting up
+wallets can use up that time. Here nobody installs a wallet or buys anything.
 
-It is for clubs, workshops and hackathons that want newcomers to make a first Stellar transaction,
-with no wallet to install and nothing to buy.
+1. **The host hides a prize** at one star in a galaxy of 640 billion, and names the event.
+2. **Everyone scans a code** on the big screen, joins, and claims a star of their own. Their
+   certificate carries the event's name and the date.
+3. **They race to work out the clue.** The contract pays each finder at once.
+4. **They learn what they just did.** Five short questions, each answered with the player's own
+   transaction.
+5. **The host keeps a report** that anyone can check, and the event keeps its place on a map of
+   every event, as the constellation its people made.
 
 **Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
 contract is on Stellar's test network
-([CA4MS7QI...](https://stellar.expert/explorer/testnet/contract/CA4MS7QIUS24FAAB3KL2OAKJROOUGYOT74XPKUDS3CAUUUMWAAGI524D)),
+([CCP3WSUE...](https://stellar.expert/explorer/testnet/contract/CCP3WSUETO4IZQTCJLWPZFP7GQRRG2VASFSC64C6SCSWIUUCV3CIRWHQ)),
 and the site plays whole hunts on it. The final copy is not deployed yet.
 
 ## What works today
@@ -24,11 +30,13 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
   - **Star hunts.** An organiser locks prizes in the contract and shares a clue. Each finder is
     paid at once, and after the end the unwon prizes go back to the organiser. A hunt
     can be open to everyone, or only to players who already hold certificates.
+  - **Stars claimed at an event.** Each player settles one home star in a hunt, and the claim keeps
+    the event's name and the date. The host cannot change them later.
   - **Certificates of discovery.** Every claim is also a non-fungible token
     ([SEP-50](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0050.md)) that
     cannot be sold or moved. The contract draws the picture itself, so no image is hosted anywhere:
     the star in its own colour, and each planet in the direction it really stood when the star was
-    claimed. The corners of the frame reach further the rarer the star is, from Common to Legendary,
+    claimed. It says "Discovered at", with the event and the day. The corners of the frame reach further the rarer the star is, from Common to Legendary,
     about 1 star in 100,000. The website adds only its typeface.
   - **Alignments.** Planets move one day with every ledger. Claim a star within a minute of three or
     more of its planets lining up, and the certificate is marked for good. The contract works the
@@ -68,6 +76,14 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
     day costs nothing.
   - **Host.** Write the clue by ticking facts, with a count of how many stars fit it, so that it is
     neither too easy nor hopeless. Send hints while the hunt runs.
+  - **What did you just do?** After the hunt, a few guesses about accounts, transactions, contracts
+    and tokens. Every answer points at what the player did minutes ago: how long it took, what it
+    cost, and a link to see it on Stellar. It ends at Stellar's own guides for builders.
+  - **The event's report.** One link for a host to send to a club, college or sponsor: how many
+    accounts joined, claimed and won, how fast, what was paid, and everyone's star. The page reads
+    it all from Stellar, so nobody can edit it. It counts accounts, not people.
+  - **The map of events.** Every event becomes a constellation, in the true shape of the stars its
+    people claimed. Only the space between events is drawn in. A host can choose to stay off it.
   - **The big screen** shows ships arriving, stars claimed and prizes won as they happen. At the
     end it flies the room to the hidden star, then draws everyone's stars as one constellation,
     which anyone can save as a poster.
@@ -78,18 +94,22 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
 | The big screen during a hunt | The end: everyone's stars, joined |
 | ![The organiser's page, over the star being hidden](docs/screens/organise.jpg) | ![Ask the chain](docs/screens/ask-the-chain.jpg) |
 | Hiding a star | Ask the chain: 77 values, worked out twice |
+| ![The map of events](docs/screens/events.jpg) | ![An event's report](docs/screens/report.jpg) |
+| The map of events | An event's report |
 | ![Arriving at a star](docs/screens/arrival.jpg) | |
 | Arriving at a star | |
 
 | <img src="docs/screens/claim.jpg" width="300" alt="A star claimed on a phone"> | <img src="docs/screens/win.jpg" width="300" alt="A prize won on a phone"> |
 | --- | --- |
 | A star claimed: its beacon fires only once Stellar has saved it | A hidden star found, and the prize paid |
+| <img src="docs/screens/lesson.jpg" width="300" alt="A question about the player's own transaction"> | <img src="docs/screens/my-star.jpg" width="300" alt="A star claimed at an event"> |
+| What did you just do? Answered with their own transaction | A star of your own, and the event it was claimed at |
 | <img src="docs/screens/daily-sky.jpg" width="300" alt="The Daily Star after one jump"> | <img src="docs/screens/daily-signal.jpg" width="300" alt="What a jump tells you"> |
 | The Daily Star after one jump: it is between the two circles | What a jump tells you |
 
 ![A pilot's sky: seven claimed stars joined in order](docs/screens/my-sky.jpg)
 
-The names in these pictures are test accounts we made, not real players.
+The names and events in these pictures are tests we made ourselves, not real players.
 
 There is no owner and no admin key.
 
@@ -114,7 +134,8 @@ script could try all of those in under half an hour.
 What this does not stop: a finder telling a friend, one person playing with several accounts,
 an organiser winning their own hunt, or an organiser setting a lock that no star opens (the
 prizes then go back to them at the end, and the missing or false reveal shows it). Use small
-prizes.
+prizes. Anyone can host an event, and the contract does not judge names beyond allowing only plain
+letters, digits and punctuation.
 
 ## The Daily Star is for fun
 
@@ -163,16 +184,16 @@ VITE_CONTRACT=C... node test/live.ts
 VITE_CONTRACT=C... node test/crowd.ts 60
 ```
 
-On 22 December 2026, 60 test accounts on one connection joined, claimed and won at the same time.
-Every one succeeded, most of them in about 5 seconds a step and the slowest in 11. These were
-scripted accounts, not people.
+On 23 December 2026, 40 test accounts on one connection joined, claimed and won at the same time.
+Every one succeeded, most of them in 5 to 7 seconds a step and the slowest in 10. The day before,
+60 did the same on an earlier copy of the contract. These were scripted accounts, not people.
 
 ## What it costs
 
 Nearly all of a transaction's cost is rent for storing its records, paid up front. On 22 December
 2026 the test network's rent was thousands of times the public network's, because it held more data
 than its target. That day a join cost 80 test XLM, a claim 77 and opening a hunt 140, out of the
-10,000 a guest is given. A day later a join, a claim and opening a hunt each cost under 0.1. On the public network a join or a claim should cost well under 1 XLM. That is
+10,000 a guest is given. A day later a join cost 0.04, a claim 0.05 and opening a hunt 0.06. On the public network a join or a claim should cost well under 1 XLM. That is
 worked out from the network's settings, not measured.
 
 ## Your account
@@ -186,8 +207,11 @@ as it opens. The code is the whole account, so this is for test money only.
 
 A claim's record starts with 45 days of life on the test network (120 on the public one). Its
 beacon dims as they run out, and anyone can relight it. An archived record is not lost: it can be
-restored. The contract itself must be renewed too, after 7 days on the test network. Players never
-pay for that; whoever runs the contract does, with `stellar contract extend`.
+restored. An event's records last as long, and after that its report and its place on the map are
+gone until somebody restores them. Each certificate carries its own copy of the event's name.
+
+The contract itself must be renewed too, after 7 days on the test network. Players never pay for
+that; whoever runs the contract does, with `stellar contract extend`.
 
 ## Where it comes from
 

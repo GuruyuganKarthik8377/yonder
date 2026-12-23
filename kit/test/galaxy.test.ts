@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { ALIGNED_FOR, certificateId, Galaxy, MAX_COORD } from "../src/galaxy.ts";
+import { ALIGNED_FOR, certificateId, Galaxy, MAX_COORD, starOf } from "../src/galaxy.ts";
 
 const galaxy = await Galaxy.load(readFileSync(new URL("../galaxy.wasm", import.meta.url)));
 
@@ -46,6 +46,7 @@ test("certificates are numbered as in the contract", () => {
   assert.equal(certificateId(-MAX_COORD, -MAX_COORD), 0n);
   assert.equal(certificateId(MAX_COORD, MAX_COORD), 2_000_001n * 2_000_001n - 1n);
   assert.equal(certificateId(1, 3), 1_000_003n * 2_000_001n + 1_000_001n);
+  for (const [x, y] of [[1, 3], [-MAX_COORD, MAX_COORD], [MAX_COORD, -MAX_COORD], [-41213, 0]]) assert.deepEqual(starOf(certificateId(x, y)), { x, y });
 });
 
 test("planets move with the ledger", () => {

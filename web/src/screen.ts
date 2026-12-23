@@ -3,7 +3,7 @@ import QRCode from "qrcode";
 import type { Hunter, Snapshot } from "./chain.ts";
 import { Refusal, spot } from "./chain.ts";
 import type { Helm } from "./helm.ts";
-import { constellation, finders, results } from "./crew.ts";
+import { constellation, finders, homes as homesOf, results } from "./crew.ts";
 import { follow, pageUrl, patch } from "./live.ts";
 import { savePoster } from "./poster.ts";
 import { beaconSound, tick as click } from "./audio.ts";
@@ -92,7 +92,7 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
   }
 
   function finale() {
-    const homes = live.crew.flatMap((p) => p.home ?? []), r = results(live.crew), winners = finders(live.crew);
+    const homes = homesOf(live.crew, sector.centre), r = results(live.crew), winners = finders(live.crew);
     root.classList.add("over");
     if (!finished) {
       finished = true;
@@ -108,7 +108,7 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
       h("small", {}, "Your constellation"),
       h("h2", {}, homes.length ? `${plural(homes.length, "star")}, claimed by this room` : "No stars were claimed"),
       h("p", {}, [winners.length ? `Found by ${winners.map((p) => p.nickname).join(", ")}` : "Nobody found the hidden star", live.revealed && `It was ${names.get(spot(live.revealed)) ?? spot(live.revealed)}`, r.found > 1 && `${clockText(r.typical!)} to find it, typically`].filter(Boolean).join(" · ")),
-      ...(homes.length ? [h("button.contact-button", { onclick: () => void savePoster(live, sector) }, "Save the poster")] : []));
+      ...(homes.length ? [h("div.row", {}, h("button.contact-button", { onclick: () => void savePoster(live, sector) }, "Save the poster"), h("a", { href: `#/report/${id}` }, "The full report"), live.hunt.listed && h("a", { href: "#/events" }, "The map of events"))] : []));
   }
 
   follow(chain, id, 2500, (s) => {

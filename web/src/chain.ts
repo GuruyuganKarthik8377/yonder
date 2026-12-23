@@ -21,6 +21,8 @@ export interface Rules {
   endsAt: number;
   /** Certificates a player needs to join. */
   minStars: number;
+  /** Whether it may be shown on the map of events. */
+  listed: boolean;
 }
 
 export interface Hunt extends Rules {
@@ -39,8 +41,9 @@ export interface Hunter {
   /** 1 for the first finder; 0 while still looking. */
   place: number;
   solvedAt: number;
-  /** Their latest claimed star. */
+  /** The star they claimed here, and when. */
   home: Place | null;
+  settledAt: number;
 }
 
 /** Everything about a hunt, read in one go. */
@@ -51,6 +54,9 @@ export interface Snapshot {
   revealed: Place | null;
 }
 
+/** A hunt and the people in it, for the map of events. */
+export type Gathering = Pick<Snapshot, "hunt" | "crew">;
+
 /** Who discovered a star, and how long its record has left on Stellar. */
 export interface Discovery {
   pilot: string;
@@ -59,6 +65,11 @@ export interface Discovery {
   beacon: Beacon | null;
   /** In the discoverer's words; null if they have not dedicated it. */
   dedicatedTo: string | null;
+  /** When it was claimed, in Unix seconds. */
+  at: number;
+  /** The hunt it was claimed in and that hunt's title, if any. */
+  hunt: number | null;
+  event: string | null;
 }
 
 /** One star in a pilot's sky. */
@@ -83,11 +94,15 @@ export interface Receipt {
   hash: string;
   /** From sending it to seeing it in a ledger. */
   seconds: number;
+  /** What Stellar charged for it, in XLM. */
+  fee: number;
 }
 
 export interface Chain {
   readonly contract: string;
   snapshot(hunt: number): Promise<Snapshot | null>;
+  /** The latest hunts whose organisers put them on the map, newest first. */
+  gatherings(): Promise<Gathering[]>;
   /** Which of these stars are claimed, as "x,y". At most 200. */
   claimed(stars: Place[]): Promise<Set<string>>;
   /** Who discovered a star; null while nobody has. */
@@ -107,6 +122,8 @@ export interface Chain {
   createHunt(organiser: Keypair, rules: Rules): Promise<Receipt & { id: number }>;
   join(player: Keypair, hunt: number, nickname: string): Promise<Receipt>;
   claim(pilot: Keypair, star: Place): Promise<Receipt>;
+  /** Claims a player's home star in a hunt. Its certificate names the event. */
+  settle(player: Keypair, hunt: number, star: Place): Promise<Receipt>;
   /** Dedicates a star to someone, once and for good. Only its discoverer can. */
   dedicate(pilot: Keypair, star: Place, to: string): Promise<Receipt>;
   /** Gives a star's record its full life on Stellar again. Anyone may. */
@@ -127,7 +144,7 @@ export const REFUSALS: Record<number, string> = {
   2: "Someone claimed this star just before you. Pick another.",
   3: "This hunt does not exist. Check the link.",
   4: "The prize or the number of winners is not allowed.",
-  5: "Use English letters, numbers, spaces and dashes only, and keep it short.",
+  5: "Use English letters, numbers and simple punctuation only, and keep it short.",
   6: "A hunt must end in the future, within 30 days.",
   7: "This hunt has ended.",
   8: "This hunt is still running.",
@@ -143,6 +160,7 @@ export const REFUSALS: Record<number, string> = {
   18: "This hunt is full.",
   19: "Only its discoverer can dedicate a star.",
   20: "This star is already dedicated.",
+  21: "You already have a home star in this hunt.",
 };
 
 /** An error whose message is fit to show as it is. */

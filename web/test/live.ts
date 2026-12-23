@@ -41,11 +41,11 @@ const stars = survey(galaxy, await patchFor(organiser.publicKey(), title));
 const star = stars.find((s) => s.planets.length === 4)!, said = suggest(stars, star);
 const endsAt = Math.floor(Date.now() / 1000) + 55, terms = { organiser: organiser.publicKey(), title, endsAt };
 const lock = await lockFor(terms, star.x, star.y);
-const { id } = await step("create hunt", chain.createHunt(organiser, { title, clue: clue(say(star, said)), lock, prize: 5n * XLM, places: 2, endsAt, minStars: 0 }));
+const { id } = await step("create hunt", chain.createHunt(organiser, { title, clue: clue(say(star, said)), lock, prize: 5n * XLM, places: 2, endsAt, minStars: 0, listed: true }));
 
 await step("join", chain.join(ana, id, "Ana"));
 const home = stars.find((s) => s.planets.length === 8)!;
-await step("claim", chain.claim(ana, home));
+await step("settle", chain.settle(ana, id, home));
 await step("hint", chain.hint(organiser, id, "Look for its rings"));
 await assert.rejects(chain.join(ana, id, "Ana"), (e) => e instanceof Refusal && e.code === 9);
 await assert.rejects(chain.claim(organiser, home), (e) => e instanceof Refusal && e.code === 2);
@@ -56,6 +56,13 @@ assert.deepEqual(seen!.crew[0].home, { x: home.x, y: home.y });
 assert.ok(matching(stars, say(star, said)).includes(star) && (await opens(terms, seen!.hunt.lock, star.x, star.y)));
 assert.deepEqual([...(await chain.claimed([home, star]))], [spot(home)]);
 assert.match((await timed("certificate", chain.certificate(home)))!, /^data:image\/svg\+xml;base64,/);
+
+const claim = (await chain.discovery(home))!;
+assert.deepEqual([claim.hunt, claim.event], [id, title]);
+assert.ok(Math.abs(claim.at - Date.now() / 1000) < 120);
+await assert.rejects(chain.settle(ana, id, stars[5]), (e) => e instanceof Refusal && e.code === 21);
+const [latest] = await timed("map of events", chain.gatherings());
+assert.deepEqual([latest.hunt.title, latest.crew.map((p) => p.home)], [title, [{ x: home.x, y: home.y }]]);
 
 const key = await keyAt(terms, star.x, star.y);
 await assert.rejects(chain.solve(ana, id, sign(key, contract, id, organiser.publicKey())), "a copied answer");

@@ -10,9 +10,13 @@
 //!   cannot be moved. The contract draws its picture, so nothing is hosted.
 //! - **Alignments.** Planets move with Stellar's ledgers. A star claimed as its
 //!   planets line up has that on its certificate for good.
+//! - **Events.** A star claimed during a hunt has the hunt's name and the date on
+//!   its certificate, and keeps its place in the hunt's constellation.
 //!
 //! There is no owner and no admin: nobody can change a claim or touch a prize.
 #![no_std]
+#[cfg(test)]
+extern crate std;
 
 mod certificate;
 mod error;
@@ -47,7 +51,7 @@ impl Yonder {
 
     /// Claims the star at `(x, y)` for `pilot`, once and for good.
     pub fn claim(env: Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> {
-        star::claim(&env, pilot, x, y)
+        star::claim(&env, pilot, x, y, None)
     }
 
     /// Who discovered the star at `(x, y)`, if anyone has.
@@ -155,6 +159,12 @@ impl Yonder {
     /// Joins a hunt. The nickname is public and stays on the chain.
     pub fn join(env: Env, hunt_id: u32, player: Address, nickname: String) -> Result<(), Error> {
         hunt::join(&env, hunt_id, player, nickname)
+    }
+
+    /// Claims the star at `(x, y)` as `player`'s home in a hunt, once. Its
+    /// certificate names the hunt and the day.
+    pub fn settle(env: Env, hunt_id: u32, player: Address, x: i32, y: i32) -> Result<Claim, Error> {
+        hunt::settle(&env, hunt_id, player, x, y)
     }
 
     /// Proves that `player` found the star, and pays them. Returns their place.

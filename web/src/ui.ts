@@ -47,6 +47,12 @@ export const clockText = (seconds: number) => {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
 };
 
+/** 40 -> "40 seconds", 600 -> "10 minutes" */
+export const spell = (seconds: number) => (seconds < 100 ? plural(Math.round(seconds), "second") : seconds < 5940 ? plural(Math.round(seconds / 60), "minute") : plural(Math.round(seconds / 3600), "hour"));
+
+/** 1798416000 -> "28 Dec 2026", in UTC like the certificates. */
+export const dayText = (at: number) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
 export const xlm = (stroops: bigint) => `${Number(stroops) / 1e7} XLM`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const nth = (n: number) => n + (["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? "th");

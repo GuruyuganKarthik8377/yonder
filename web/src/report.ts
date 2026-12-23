@@ -1,0 +1,95 @@
+// An event's report: what happened in a hunt, on a page anyone can open and check.
+// Every number is read from Stellar as the page opens.
+import type { Place, Snapshot } from "./chain.ts";
+import { Refusal, spot } from "./chain.ts";
+import { constellation, finders, homes, results } from "./crew.ts";
+import type { Helm } from "./helm.ts";
+import { opens } from "yonder-kit/hunt";
+import { follow, pageUrl, patch } from "./live.ts";
+import { savePoster } from "./poster.ts";
+import { copyLink, link, Sheet } from "./sheet.ts";
+import { wash } from "./show.ts";
+import { short } from "./sky.ts";
+import { clockText, dayText, h, now, nth, spell, xlm } from "./ui.ts";
+
+export async function report(root: HTMLElement, helm: Helm, id: number) {
+  const { chain, galaxy, stage } = helm;
+  const first = await chain.snapshot(id);
+  if (!first) throw new Refusal(3);
+  let live: Snapshot = first, fair: boolean | null = null;
+  const { hunt } = live, sector = await patch(galaxy, hunt.organiser, hunt.title);
+  helm.chart(sector);
+  const { sea } = helm, page = new Sheet(helm), sheet = page.el;
+  sheet.classList.add("report");
+  root.replaceChildren(h("div.hunt__bar", {}, h("span", {}, "Event report")), sheet);
+  const over = () => now() >= hunt.endsAt;
+  const star = (p: Place) => galaxy.systemAt(p.x, p.y)?.name ?? spot(p);
+  const out = (label: string, address: string) => (chain.about(address) ? h("a", { href: chain.about(address), target: "_blank", rel: "noopener" }, label) : label);
+  const share = link("Copy a link", () => void copyLink(share, pageUrl(`report/${id}`)));
+
+  function draw() {
+    const { crew, hints, revealed } = live, r = results(crew), { prize, places, refunded } = live.hunt;
+    // Opening it, every seat, claim, find and hint, then the reveal and the refund.
+    const sent = 1 + r.joined + r.settled + r.found + hints.length + (revealed ? 1 : 0) + (refunded ? 1 : 0);
+    const figures: [string, string][] = [
+      [String(r.joined), r.joined === 1 ? "account joined" : "accounts joined"],
+      [String(r.settled), r.settled === 1 ? "star claimed" : "stars claimed"],
+      [`${r.found} of ${places}`, "found the hidden star"],
+      [String(sent), sent === 1 ? "transaction" : "transactions"],
+    ];
+    const pace = [r.settling !== null && `Half of those who claimed a star had it within ${spell(r.settling)} of joining.`, r.typical !== null && `Finding the hidden one took ${spell(r.typical)}, typically.`].filter(Boolean).join(" ");
+    const paid = prize > 0n && `${xlm(prize * BigInt(r.found))} in prizes, paid by the contract as each finder was right.${refunded && r.found < places ? ` The other ${xlm(prize * BigInt(places - r.found))} went back to the host.` : ""}`;
+    const people = [...finders(crew), ...crew.filter((p) => !p.place)];
+    sheet.replaceChildren(...[
+      h("header", {}, h("p.moment", {}, over() ? dayText(hunt.startedAt) : "Still running"), h("h1", {}, hunt.title), h("p", {}, `${spell(hunt.endsAt - hunt.startedAt)} long, hosted by `, out(short(hunt.organiser), hunt.organiser), ".")),
+      h("dl.figures", {}, ...figures.map(([n, what]) => h("div", {}, h("dd", {}, n), h("dt", {}, what)))),
+      pace && h("p", {}, pace), paid && h("p", {}, paid),
+      revealed && h("p", {}, `The star was hidden at ${star(revealed)}. `, fair !== null && h("span", { className: fair ? "good" : "err" }, fair ? "Your browser just checked it: this star opens the lock." : "Warning: this star does not open the lock.")),
+      over() && !revealed && h("p.small", {}, "The host has not revealed the hidden star yet."),
+      crew.length > 0 && h("table", {}, h("tr", {}, ...["Explorer", "Their star", "Found it"].map((t) => h("th", {}, t))),
+        ...people.map((p) => h("tr", {}, h("td", {}, out(p.nickname, p.address)), h("td", {}, p.home ? h("a", { href: `#cert=${spot(p.home)}` }, star(p.home)) : "-"), h("td", {}, p.place ? `${nth(p.place)}, ${clockText(p.solvedAt - p.joinedAt)}` : "-")))),
+      h("p.small", {}, "This page reads everything from ", out("the contract", chain.contract), " on Stellar's test network, so nobody can edit it, the host included. It counts accounts, not people: one person can play from two phones."),
+      h("div.row", {}, share, homes(crew, sector.centre).length > 0 && link("Save the poster", () => void savePoster(live, sector)), crew.length > 0 && link("Spreadsheet", () => saveSheet(live)), h("a", { href: "#/events" }, "All events")),
+    ].filter((p) => p instanceof HTMLElement));
+  }
+
+  /** The constellation behind the page. */
+  function sketch() {
+    const stars = homes(live.crew, sector.centre);
+    sea.light(stars.length ? stars : null);
+    sea.join(constellation(stars));
+    sea.frame(stars, 1.45);
+    sea.tag(live.crew.filter((p) => p.home).map((p) => ({ star: p.home!, el: h("span.name", { className: p.place ? "name me" : "name" }, h("b", {}, p.nickname)) })));
+  }
+  async function check() {
+    if (fair !== null || !live.revealed) return;
+    fair = await opens(hunt, hunt.lock, live.revealed.x, live.revealed.y);
+    draw();
+  }
+
+  helm.leaveTitle();
+  stage.showSea();
+  void wash("", 0, 900);
+  sheet.hidden = false;
+  draw();
+  sketch();
+  void check();
+  if (live.revealed && live.hunt.refunded) return; // nothing more can happen
+  follow(chain, id, 5000, (s) => {
+    const people = (x: Snapshot) => JSON.stringify(x.crew), same = people(s) === people(live);
+    if (same && s.hints.length === live.hints.length && !!s.revealed === !!live.revealed && s.hunt.refunded === live.hunt.refunded) return;
+    live = s;
+    draw();
+    if (!same) sketch();
+    void check();
+  }, (lost) => root.classList.toggle("lost", lost));
+}
+
+/** The results as a spreadsheet. */
+export function saveSheet({ hunt, crew }: Snapshot) {
+  const time = (at: number) => (at ? new Date(at * 1000).toISOString() : "");
+  const rows = [["nickname", "address", "joined", "home star", "claimed", "place", "seconds to find"],
+    ...[...finders(crew), ...crew.filter((p) => !p.place)].map((p) => [p.nickname, p.address, time(p.joinedAt), p.home ? spot(p.home) : "", time(p.settledAt), p.place || "", p.place ? p.solvedAt - p.joinedAt : ""])];
+  const csv = rows.map((r) => r.map((v) => `"${v}"`).join(",")).join("\n");
+  h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `yonder-hunt-${hunt.id}.csv` }).click();
+}

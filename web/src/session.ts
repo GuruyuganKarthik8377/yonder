@@ -2,7 +2,7 @@
 // organises. Everything is for the test network, where nothing has value.
 import { Keypair } from "@stellar/stellar-sdk";
 import type { Fact } from "yonder-kit/clue";
-import type { Chain, Place } from "./chain.ts";
+import type { Chain, Place, Receipt } from "./chain.ts";
 import type { Daybook, Entry } from "./daybook.ts";
 
 const read = <T>(key: string): T | null => {
@@ -53,6 +53,12 @@ export const keepSecret = (contract: string, hunt: number, secret: Secret) => wr
 /** The stars a guest has ruled out in a hunt, as "x,y". */
 export const ruledOut = (contract: string, hunt: number) => new Set(read<string[]>(`yonder ${as} ruled out ${contract} ${hunt}`) ?? []);
 export const ruleOut = (contract: string, hunt: number, spots: Set<string>) => write(`yonder ${as} ruled out ${contract} ${hunt}`, [...spots]);
+
+/** What a guest did in a hunt, for the lesson afterwards. */
+export type Trail = { join?: Receipt; settle?: Receipt; solve?: Receipt };
+export const trail = (contract: string, hunt: number) => read<Trail>(`yonder ${as} trail ${contract} ${hunt}`) ?? {};
+export const keepStep = (contract: string, hunt: number, step: keyof Trail, { hash, seconds, fee }: Receipt) =>
+  write(`yonder ${as} trail ${contract} ${hunt}`, { ...trail(contract, hunt), [step]: { hash, seconds, fee } });
 
 /** The Daily Stars this guest has played. */
 export const daybook = (): Daybook => read<Daybook>(`yonder ${as} daily`) ?? {};

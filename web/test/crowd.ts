@@ -37,11 +37,11 @@ const organiser = Keypair.random(), title = `Crowd test ${Date.now() % 100000}`,
 await chain.fund(organiser.publicKey());
 const stars = survey(galaxy, await patchFor(organiser.publicKey(), title)), star = stars.find((s) => s.planets.length === 4)!;
 const endsAt = Math.floor(Date.now() / 1000) + 600, terms = { organiser: organiser.publicKey(), title, endsAt };
-const { id } = await chain.createHunt(organiser, { title, clue: clue(say(star, suggest(stars, star))), lock: await lockFor(terms, star.x, star.y), prize: XLM, places: size, endsAt, minStars: 0 });
+const { id } = await chain.createHunt(organiser, { title, clue: clue(say(star, suggest(stars, star))), lock: await lockFor(terms, star.x, star.y), prize: XLM, places: size, endsAt, minStars: 0, listed: true });
 
 const funded = await all("fund", crowd, (p) => chain.fund(p.publicKey()));
 const aboard = await all("join", funded, (p, i) => chain.join(p, id, `Player ${i + 1}`));
-const landed = await all("claim", aboard, (p, i) => chain.claim(p, stars[i * 37]));
+const landed = await all("claim", aboard, (p, i) => chain.settle(p, id, stars[i * 37]));
 const key = await keyAt(terms, star.x, star.y);
 await all("solve", landed, (p) => chain.solve(p, id, sign(key, contract, id, p.publicKey())));
 console.log(results((await chain.snapshot(id))!.crew));

@@ -3,9 +3,9 @@
 import { Account, Address, Asset, BASE_FEE, Contract, nativeToScVal, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { Keypair, Transaction } from "@stellar/stellar-sdk";
 import { beaconAt, claimKey, LEDGERS_PER_DAY, readBeacons, recordKey, relight } from "yonder-kit/beacon";
-import { certificateId } from "yonder-kit/galaxy";
+import { certificateId, starOf } from "yonder-kit/galaxy";
 import { Refusal, spot } from "./chain.ts";
-import type { Chain, Claimed, Discovery, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import type { Chain, Claimed, Discovery, Gathering, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 import type { NETWORK } from "./config.ts";
 import type { Told } from "./proof.ts";
 
@@ -20,8 +20,10 @@ const bytes = (b: Uint8Array) => ScVal.scvBytes(b);
 const MAX_FEE = 4_290_000_000;
 /** The most ledgers Stellar looks through for one question about events. */
 const EVENT_SPAN = 10_000;
-/** Players per request: each has two records, and Stellar answers for 200. */
-const PAGE = 100;
+/** Records per request. */
+const PAGE = 200;
+/** How many hunts back the map of events looks, and the most people it reads. */
+const LOOK_BACK = 60, MOST_PEOPLE = 1500;
 /** Stars per question about a sky: PAGE in the contract. */
 const SKY_PAGE = 50;
 /** The most a sky shows. */
@@ -57,21 +59,35 @@ export class Stellar implements Chain {
     });
   }
 
+  #key = (name: string, ...rest: xdr.ScVal[]) => recordKey(this.contract, name, ...rest);
+
+  /** The players with these seats, in order. */
+  async #players(seats: { hunt: number; address: string }[]): Promise<(Hunter | null)[]> {
+    const pages = Array.from({ length: Math.ceil(seats.length / PAGE) }, (_, i) => seats.slice(i * PAGE, (i + 1) * PAGE));
+    const records = (await Promise.all(pages.map((page) => this.#records(page.map((s) => this.#key("Player", u32(s.hunt), who(s.address))))))).flat();
+    return records.map((p) => p && {
+      address: p.address, nickname: p.nickname, joinedAt: Number(p.joined_at), place: p.place, solvedAt: Number(p.solved_at),
+      home: p.home == null ? null : starOf(BigInt(p.home)), settledAt: Number(p.settled_at),
+    });
+  }
+
+  async gatherings(): Promise<Gathering[]> {
+    const count = (await this.#ask<number>("hunt_count")) ?? 0;
+    const ids = Array.from({ length: Math.min(count, LOOK_BACK) }, (_, i) => count - 1 - i);
+    const records = await this.#records([...ids.map((id) => this.#key("Hunt", u32(id))), ...ids.map((id) => this.#key("Crew", u32(id)))]);
+    const found = ids.flatMap((id, i) => (records[i]?.rules.listed ? [{ hunt: toHunt(id, records[i]), crew: (records[ids.length + i] ?? []) as string[] }] : []));
+    let room = MOST_PEOPLE;
+    const shown = found.filter((f) => (room -= f.crew.length) >= 0);
+    const players = await this.#players(shown.flatMap((f) => f.crew.map((address) => ({ hunt: f.hunt.id, address }))));
+    return shown.map(({ hunt, crew }) => ({ hunt, crew: players.splice(0, crew.length).filter((p) => p !== null) }));
+  }
+
   async snapshot(id: number): Promise<Snapshot | null> {
-    const key = (name: string, ...rest: xdr.ScVal[]) => recordKey(this.contract, name, ...rest);
-    const [hunt, hints, reveal, addresses = []] = await this.#records(["Hunt", "Hints", "Reveal", "Crew"].map((name) => key(name, u32(id))));
+    const [hunt, hints, reveal, addresses = []] = await this.#records(["Hunt", "Hints", "Reveal", "Crew"].map((name) => this.#key(name, u32(id))));
     if (!hunt) return null;
-    const crew: Hunter[] = [];
-    for (let from = 0; from < addresses.length; from += PAGE) {
-      const some: string[] = addresses.slice(from, from + PAGE);
-      const records = await this.#records([...some.map((a) => key("Player", u32(id), who(a))), ...some.map((a) => key("Pilot", who(a)))]);
-      some.forEach((address, i) => {
-        const [p, pilot] = [records[i], records[some.length + i]];
-        if (p) crew.push({ address, nickname: p.nickname, joinedAt: Number(p.joined_at), place: p.place, solvedAt: Number(p.solved_at), home: pilot?.stars ? { x: pilot.x, y: pilot.y } : null });
-      });
-    }
+    const crew = await this.#players(addresses.map((address: string) => ({ hunt: id, address })));
     return {
-      hunt: toHunt(id, hunt), crew,
+      hunt: toHunt(id, hunt), crew: crew.filter((p) => p !== null),
       hints: (hints ?? []).map((h: any) => ({ at: Number(h.at), text: h.text })),
       revealed: reveal ? { x: reveal.x, y: reveal.y } : null,
     };
@@ -86,7 +102,7 @@ export class Stellar implements Chain {
     const { entries, latestLedger } = await this.#server.getLedgerEntries(claimKey(this.contract, star.x, star.y));
     if (!entries.length) return null;
     const c = scValToNative(contractValue(entries[0].val)), until = entries[0].liveUntilLedgerSeq;
-    return { pilot: c.pilot, ledger: c.ledger, points: c.points, beacon: until ? beaconAt(until, latestLedger) : null, dedicatedTo: c.dedicated_to ?? null };
+    return { pilot: c.pilot, ledger: c.ledger, points: c.points, beacon: until ? beaconAt(until, latestLedger) : null, ...story(c) };
   }
 
   async sky(address: string): Promise<Claimed[]> {
@@ -95,7 +111,7 @@ export class Stellar implements Chain {
       const page = await this.#ask<any[]>("sky", who(address), from, u32(SKY_PAGE));
       if (!page) throw new Error("the contract did not list the stars");
       const beacons = await readBeacons(this.#server, this.contract, page);
-      found.push(...page.map(({ x, y, claim: c }, i) => ({ x, y, ledger: c.ledger, points: c.points, beacon: beacons[i], dedicatedTo: c.dedicated_to ?? null })));
+      found.push(...page.map(({ x, y, claim: c }, i) => ({ x, y, ledger: c.ledger, points: c.points, beacon: beacons[i], ...story(c) })));
       const before = page.at(-1)?.claim.before;
       if (page.length < SKY_PAGE || before == null) break;
       from = nativeToScVal(BigInt(before), { type: "u64" });
@@ -162,7 +178,7 @@ export class Stellar implements Chain {
   async createHunt(organiser: Keypair, r: Rules) {
     const rules = struct({
       title: text(r.title), clue: text(r.clue), lock: bytes(r.lock), token: who(Asset.native().contractId(this.#net.passphrase)),
-      prize: nativeToScVal(r.prize, { type: "i128" }), places: u32(r.places), ends_at: nativeToScVal(BigInt(r.endsAt), { type: "u64" }), min_stars: u32(r.minStars),
+      prize: nativeToScVal(r.prize, { type: "i128" }), places: u32(r.places), ends_at: nativeToScVal(BigInt(r.endsAt), { type: "u64" }), min_stars: u32(r.minStars), listed: ScVal.scvBool(r.listed),
     });
     const { value, ...receipt } = await this.#send(organiser, "create_hunt", who(organiser.publicKey()), rules);
     return { ...receipt, id: value as number };
@@ -170,6 +186,7 @@ export class Stellar implements Chain {
 
   join = (player: Keypair, hunt: number, nickname: string) => this.#send(player, "join", u32(hunt), who(player.publicKey()), text(nickname));
   claim = (pilot: Keypair, star: Place) => this.#send(pilot, "claim", who(pilot.publicKey()), i32(star.x), i32(star.y));
+  settle = (player: Keypair, hunt: number, star: Place) => this.#send(player, "settle", u32(hunt), who(player.publicKey()), i32(star.x), i32(star.y));
   dedicate = (pilot: Keypair, star: Place, to: string) => this.#send(pilot, "dedicate", who(pilot.publicKey()), i32(star.x), i32(star.y), text(to));
   hint = (organiser: Keypair, hunt: number, hint: string) => this.#send(organiser, "hint", u32(hunt), text(hint));
   reveal = (organiser: Keypair, hunt: number, star: Place) => this.#send(organiser, "reveal", u32(hunt), i32(star.x), i32(star.y));
@@ -188,7 +205,7 @@ export class Stellar implements Chain {
     const { hash } = await this.#server.sendTransaction(tx);
     const done = await this.#server.pollTransaction(hash, { attempts: 60, sleepStrategy: () => 700 });
     if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Refusal(0, "Stellar did not relight it. Please try again.");
-    return { hash, seconds: (performance.now() - start) / 1000 };
+    return { hash, seconds: (performance.now() - start) / 1000, fee: charged(done) };
   }
 
   about = (address: string) => `${this.#net.explorer}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
@@ -228,7 +245,7 @@ export class Stellar implements Chain {
       if (sent.status !== "ERROR" && sent.status !== "TRY_AGAIN_LATER") {
         const done = await this.#server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 700 });
         if (done.status === rpc.Api.GetTransactionStatus.SUCCESS)
-          return { hash: sent.hash, seconds: (performance.now() - start) / 1000, value: done.returnValue && scValToNative(done.returnValue) };
+          return { hash: sent.hash, seconds: (performance.now() - start) / 1000, fee: charged(done), value: done.returnValue && scValToNative(done.returnValue) };
         // Not known to have failed: sending it again could do it twice.
         if (done.status !== rpc.Api.GetTransactionStatus.FAILED) throw new Refusal(0, "Stellar is taking longer than usual. Look again in a minute before you retry.");
       }
@@ -237,6 +254,11 @@ export class Stellar implements Chain {
     }
   }
 }
+
+const charged = (done: rpc.Api.GetSuccessfulTransactionResponse) => Number(done.resultXdr.feeCharged) / 1e7;
+
+/** What a claim remembers besides who and where. */
+const story = (c: any) => ({ dedicatedTo: c.dedicated_to ?? null, at: Number(c.at), hunt: c.hunt ?? null, event: c.event ?? null }) as Pick<Discovery, "dedicatedTo" | "at" | "hunt" | "event">;
 
 /** Finds the contract's error number in whatever the network said. */
 function refusal(error: unknown): unknown {
@@ -261,6 +283,6 @@ function toHunt(id: number, h: any): Hunt {
   const r = h.rules;
   return {
     id, organiser: h.organiser, startedAt: Number(h.started_at), players: h.players, finders: h.finders, refunded: h.refunded,
-    title: r.title, clue: r.clue, lock: new Uint8Array(r.lock), prize: BigInt(r.prize), places: r.places, endsAt: Number(r.ends_at), minStars: r.min_stars,
+    title: r.title, clue: r.clue, lock: new Uint8Array(r.lock), prize: BigInt(r.prize), places: r.places, endsAt: Number(r.ends_at), minStars: r.min_stars, listed: r.listed,
   };
 }
