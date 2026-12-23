@@ -9,15 +9,16 @@ wallets can use up that time. Here nobody installs a wallet or buys anything.
 1. **The host hides a prize** at one star in a galaxy of 640 billion, and names the event.
 2. **Everyone scans a code** on the big screen, joins, and claims a star of their own. Their
    certificate carries the event's name and the date.
-3. **They race to work out the clue.** The contract pays each finder at once.
-4. **They learn what they just did.** Five short questions, each answered with the player's own
+3. **They meet.** One person shows a code, another scans it, and a line joins their two stars.
+4. **They race to work out the clue.** The contract pays each finder at once.
+5. **They learn what they just did.** A few short questions, each answered with the player's own
    transaction.
-5. **The host keeps a report** that anyone can check, and the event keeps its place on a map of
-   every event, as the constellation its people made.
+6. **The host keeps a report** that anyone can check, and the event keeps its place on a map of
+   every event, as the constellation its people made: who met whom.
 
 **Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
 contract is on Stellar's test network
-([CCP3WSUE...](https://stellar.expert/explorer/testnet/contract/CCP3WSUETO4IZQTCJLWPZFP7GQRRG2VASFSC64C6SCSWIUUCV3CIRWHQ)),
+([CCVAC4SU...](https://stellar.expert/explorer/testnet/contract/CCVAC4SUS2DHWCJ5OJVALCGOKZTKHFBYAO6EJDKECN45DLBMQVV555E3)),
 and the site plays whole hunts on it. The final copy is not deployed yet.
 
 ## What works today
@@ -32,6 +33,9 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
     can be open to everyone, or only to players who already hold certificates.
   - **Stars claimed at an event.** Each player settles one home star in a hunt, and the claim keeps
     the event's name and the date. The host cannot change them later.
+  - **Meetings.** Two players in a hunt can join their home stars, and both have to sign. One signs
+    ahead of time, for one meeting in this hunt within two minutes. The other adds a signature and
+    sends the transaction. [How that works](#how-two-people-meet).
   - **Certificates of discovery.** Every claim is also a non-fungible token
     ([SEP-50](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0050.md)) that
     cannot be sold or moved. The contract draws the picture itself, so no image is hosted anywhere:
@@ -69,6 +73,9 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
     drawn in, so that a star next door and one across the galaxy fit in one picture.
   - **Hunt**, on a phone. Join with a nickname, claim a home star, then match the clue until only
     the stars that fit are lit. Fly from one to the next and search until one opens.
+  - **Meet someone**, in a hunt. Show your code or scan theirs, and the line grows between your
+    stars on both phones and on the big screen. The page names the person whose star is nearest
+    yours, to give you somebody to look for.
   - **The Daily Star.** One hidden star a day, the same for everybody, and six jumps to find it.
     Every star you reach says whether the hidden one is hotter or cooler, has more worlds or fewer,
     and how near it is. Share the result without giving the star away. Stellar's clock decides
@@ -80,18 +87,18 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
     and tokens. Every answer points at what the player did minutes ago: how long it took, what it
     cost, and a link to see it on Stellar. It ends at Stellar's own guides for builders.
   - **The event's report.** One link for a host to send to a club, college or sponsor: how many
-    accounts joined, claimed and won, how fast, what was paid, and everyone's star. The page reads
+    accounts joined, claimed, met and won, how fast, what was paid, and everyone's star. The page reads
     it all from Stellar, so nobody can edit it. It counts accounts, not people.
   - **The map of events.** Every event becomes a constellation, in the true shape of the stars its
-    people claimed. Only the space between events is drawn in. A host can choose to stay off it.
+    people claimed, with bright lines between those who met. Only the space between events is drawn in. A host can choose to stay off it.
   - **The big screen** shows ships arriving, stars claimed and prizes won as they happen. At the
-    end it flies the room to the hidden star, then draws everyone's stars as one constellation,
-    which anyone can save as a poster.
+    end it flies the room to the hidden star, then draws everyone's stars as one constellation.
+    Bright lines join people who met, and faint ones reach the rest. Anyone can save it as a poster.
 
 | | |
 |---|---|
 | ![The big screen during a hunt](docs/screens/big-screen.jpg) | ![The constellation at the end](docs/screens/constellation.jpg) |
-| The big screen during a hunt | The end: everyone's stars, joined |
+| The big screen during a hunt | The end: bright lines join people who met |
 | ![The organiser's page, over the star being hidden](docs/screens/organise.jpg) | ![Ask the chain](docs/screens/ask-the-chain.jpg) |
 | Hiding a star | Ask the chain: 77 values, worked out twice |
 | ![The map of events](docs/screens/events.jpg) | ![An event's report](docs/screens/report.jpg) |
@@ -102,6 +109,8 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
 | <img src="docs/screens/claim.jpg" width="300" alt="A star claimed on a phone"> | <img src="docs/screens/win.jpg" width="300" alt="A prize won on a phone"> |
 | --- | --- |
 | A star claimed: its beacon fires only once Stellar has saved it | A hidden star found, and the prize paid |
+| <img src="docs/screens/meet.jpg" width="300" alt="A code to show someone you meet"> | <img src="docs/screens/met.jpg" width="300" alt="Two stars joined by a line"> |
+| Meet someone: show a code, or scan theirs | Both signed, and a line joins the two stars |
 | <img src="docs/screens/lesson.jpg" width="300" alt="A question about the player's own transaction"> | <img src="docs/screens/my-star.jpg" width="300" alt="A star claimed at an event"> |
 | What did you just do? Answered with their own transaction | A star of your own, and the event it was claimed at |
 | <img src="docs/screens/daily-sky.jpg" width="300" alt="The Daily Star after one jump"> | <img src="docs/screens/daily-signal.jpg" width="300" alt="What a jump tells you"> |
@@ -136,6 +145,26 @@ an organiser winning their own hunt, or an organiser setting a lock that no star
 prizes then go back to them at the end, and the missing or false reveal shows it). Use small
 prizes. Anyone can host an event, and the contract does not judge names beyond allowing only plain
 letters, digits and punctuation.
+
+## How two people meet
+
+There is no server to introduce them, so the code on the first phone has to carry a signature.
+
+1. The first player's browser signs one permission: *meet someone, in this hunt, before this
+   ledger*. The QR code holds it, in 108 bytes. It lasts about two minutes, and the page makes a new
+   one every minute.
+2. The second player's browser checks it, rebuilds Stellar's
+   [authorization entry](https://developers.stellar.org/docs/build/guides/transactions/signing-soroban-invocations)
+   around it, and sends one transaction signed by its own player.
+3. Stellar checks both signatures, and refuses a permission that was used before. The contract
+   checks that both are in the hunt, have a home star and have not met already. Then it writes the
+   meeting to both players' records.
+
+What this does not prove: that they were in the same room. Someone could photograph a code and send
+it to a friend while it lasts. No prize depends on meeting people, so there is little to gain by it.
+
+Signing that two people met is not a new idea: [AToM](https://github.com/SuperhackATOM/AToM) did it
+on another chain. Here the meetings become the event's picture.
 
 ## The Daily Star is for fun
 
@@ -184,16 +213,17 @@ VITE_CONTRACT=C... node test/live.ts
 VITE_CONTRACT=C... node test/crowd.ts 60
 ```
 
-On 23 December 2026, 40 test accounts on one connection joined, claimed and won at the same time.
-Every one succeeded, most of them in 5 to 7 seconds a step and the slowest in 10. The day before,
-60 did the same on an earlier copy of the contract. These were scripted accounts, not people.
+On 23 December 2026, 40 test accounts on one connection joined, claimed, met and won, each step all at the same
+time. Every one succeeded. Half had joined within 8 seconds, claimed within 5, met within 10 and won
+within 5, and the slowest step took 15. The day before, 60 joined, claimed and won on an earlier copy
+of the contract. These were scripted accounts, not people.
 
 ## What it costs
 
 Nearly all of a transaction's cost is rent for storing its records, paid up front. On 22 December
 2026 the test network's rent was thousands of times the public network's, because it held more data
 than its target. That day a join cost 80 test XLM, a claim 77 and opening a hunt 140, out of the
-10,000 a guest is given. A day later a join cost 0.04, a claim 0.05 and opening a hunt 0.06. On the public network a join or a claim should cost well under 1 XLM. That is
+10,000 a guest is given. A day later a join cost 0.04, a claim 0.05, opening a hunt 0.06 and a meeting 0.004. On the public network a join or a claim should cost well under 1 XLM. That is
 worked out from the network's settings, not measured.
 
 ## Your account

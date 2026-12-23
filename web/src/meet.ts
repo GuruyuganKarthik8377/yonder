@@ -54,14 +54,16 @@ export function meeting(table: Table, scanned?: string): Meeting {
   let camera: Scanner | null = null, opening = false, closed = false;
   let known = me().met.length, friend: Hunter | null = null, receipt: Receipt | null = null;
   const qr = h("img.qr", { alt: "Your code, for someone you meet to scan" });
-  let madeAt = -Infinity, making = false;
+  let madeAt = -Infinity, madeFor = 0, making = false;
 
   const person = (star: Place) => live().crew.find((p) => p.home && spot(p.home) === spot(star));
 
-  /** Signs a new code, unless the one on show is still good. */
+  /** Signs a new code, unless the one on show is still good. A meeting since it was made may have spent it. */
   async function refresh() {
-    if (view !== "show" || making || document.hidden || performance.now() - madeAt < FRESH * 1000) return;
+    const friends = me().met.length;
+    if (view !== "show" || making || document.hidden || (friends === madeFor && performance.now() - madeAt < FRESH * 1000)) return;
     making = true;
+    if (friends !== madeFor) (madeFor = friends), qr.removeAttribute("src");
     try {
       const mine = await chain.invite(key, hunt);
       qr.src = await QRCode.toDataURL(pageUrl(`meet/${hunt}/${mine}`), { margin: 2, width: 720, errorCorrectionLevel: "L" });
@@ -171,7 +173,6 @@ export function meeting(table: Table, scanned?: string): Meeting {
     draw() {
       const now = me().met;
       if (view === "show" && now.length > known) {
-        madeAt = -Infinity; // that code is spent
         receipt = null;
         queueMicrotask(() => closed || met(person(now.at(-1)!) ?? null));
       }
