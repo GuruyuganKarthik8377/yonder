@@ -7,6 +7,7 @@ import type { System } from "yonder-kit/galaxy";
 import { tick as click } from "./audio.ts";
 import type { Receipt } from "./chain.ts";
 import { plain, Refusal, spot } from "./chain.ts";
+import { now } from "./clock.ts";
 import { finished, moon, shareText, tally } from "./daybook.ts";
 import type { Entry } from "./daybook.ts";
 import type { Helm } from "./helm.ts";
@@ -15,7 +16,7 @@ import { ignite, listen } from "./moments.ts";
 import { account, daybook, guest, hasGuest, keepDay } from "./session.ts";
 import { about, button, Certificate, colours, link, Sheet, written } from "./sheet.ts";
 import { card, wash } from "./show.ts";
-import { busy, clockText, h, now, plural } from "./ui.ts";
+import { busy, clockText, h, plural } from "./ui.ts";
 
 /** Up to this many stars pulse. More would drown each other's colours, which are worth reading. */
 const FEW = 120;

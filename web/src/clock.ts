@@ -1,34 +1,49 @@
-// Stellar's ledger number, counted on between readings so that planets glide.
+// Two clocks: Stellar's ledger number, counted on between readings so that
+// planets glide, and the time, by Stellar where this device has it wrong.
 import { LEDGER_MS, NETWORK } from "./config.ts";
 
-const EVERY = 8000;
+const EVERY = 8000, PATIENT = 7000;
+/** In seconds. A ledger is always a few old when it is read, so a device's clock
+ *  this close to it is the better one. */
+const CLOSE = 15;
 
 async function latest(): Promise<{ sequence: number; closeTime: string }> {
   const answer = await fetch(NETWORK.rpc, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestLedger" }),
+    signal: AbortSignal.timeout(PATIENT),
   });
   return (await answer.json()).result;
 }
 
-export class Clock {
+/** How many seconds a device's clock is slow, from how far Stellar's was ahead of
+ *  it at the last few readings. The freshest ledger tells best. */
+export function slowBy(ahead: number[]): number {
+  const most = Math.max(...ahead);
+  return Number.isFinite(most) && Math.abs(most) >= CLOSE ? most : 0;
+}
+
+class Clock {
   online = false;
   /** The last ledger read; 0 before the first. */
   ledger = 0;
-  #closed = 0; // when that ledger closed, in Unix seconds
+  /** Seconds this device's clock is slow by; 0 when it is about right. */
+  slow = 0;
+  #ahead: number[] = [];
   #at = performance.now();
   #heard: (() => void)[] = [];
 
   async start() {
-    await this.#sync();
     setInterval(() => document.hidden || void this.#sync(), EVERY);
+    await this.#sync();
   }
   async #sync() {
     try {
       const { sequence, closeTime } = await latest();
       this.ledger = sequence;
-      this.#closed = Number(closeTime);
+      this.#ahead = [Number(closeTime) - Date.now() / 1000, ...this.#ahead].slice(0, 5);
+      this.slow = slowBy(this.#ahead);
       this.#at = performance.now();
       this.online = true;
     } catch {
@@ -41,6 +56,9 @@ export class Clock {
   }
   /** The ledger now, with a fraction. */
   now = () => this.ledger + (performance.now() - this.#at) / LEDGER_MS;
-  /** The time by Stellar's clock, in Unix seconds, or by this device's until Stellar has answered. */
-  unix = () => (this.#closed ? this.#closed + (performance.now() - this.#at) / 1000 : Date.now() / 1000);
 }
+export const clock = new Clock();
+
+/** The time, in Unix seconds. Hunts end by Stellar's clock, so a phone that is
+ *  minutes out must not go by its own. */
+export const now = () => Date.now() / 1000 + clock.slow;

@@ -10,7 +10,7 @@ import { initAudio, isMuted, setMuted, tick, warpSound } from "./audio.ts";
 import { dressed, pngOf } from "./certificate.ts";
 import { plain as friendly, Refusal, spot } from "./chain.ts";
 import type { Chain, Discovery, News, Pilot, Place } from "./chain.ts";
-import { Clock } from "./clock.ts";
+import { clock, now } from "./clock.ts";
 import { CONTRACT, COORD_MAX, LEDGER_MS, NETWORK } from "./config.ts";
 import { cellOf, tidyName, type Cosmos, type Planet, type StarPoint, type System } from "./cosmos.ts";
 import { cabinet } from "./badges.ts";
@@ -28,7 +28,9 @@ import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, OPENING, plain as
 import { asTold, differences, rows, type Row } from "./proof.ts";
 import type { Stage } from "./scene.ts";
 import { account, adopt, carried, daybook, guest, hasGuest } from "./session.ts";
+import { copyLink } from "./sheet.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
+import { store } from "./store.ts";
 import { clockText, PATIENCE, SLOW } from "./ui.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 
@@ -47,7 +49,6 @@ let autoTimer = 0;
 
 let cosmos: Cosmos;
 let stage: Stage;
-const clock = new Clock();
 let speed = 1;
 let simH = 0;
 let lastT = performance.now();
@@ -104,7 +105,7 @@ const WIPES = {
     },
   },
 };
-async function wipe(kind: keyof typeof WIPES, swap: () => void) {
+async function wipe(kind: keyof typeof WIPES, swap: () => void, here: () => boolean) {
   if (reducedMotion) return swap();
   const canvas = $("stage"), snap = $<HTMLCanvasElement>("snap"), { ms, rect } = WIPES[kind];
   stage.snapshotTo(snap);
@@ -117,7 +118,7 @@ async function wipe(kind: keyof typeof WIPES, swap: () => void) {
     const frame = (now: number) => {
       const t = clamp01((now - t0) / ms);
       clip(t);
-      if (t < 1) requestAnimationFrame(frame);
+      if (t < 1 && here()) requestAnimationFrame(frame);
       else done();
     };
     requestAnimationFrame(frame);
@@ -128,18 +129,20 @@ async function wipe(kind: keyof typeof WIPES, swap: () => void) {
 
 /** Show the log for the current scene and type (or speak) its lines. Resolves when done or replaced. */
 async function showLog(spec: LogSpec): Promise<boolean> {
-  await hideLog();
-  const token = ++logToken;
+  const hidden = hideLog(), token = logToken;
+  await hidden;
+  if (token !== logToken) return false; // something newer has the log
   log.className = `log log--${spec.layout}${spec.bright ? " log--bright" : ""}`;
   $("logQ").textContent = "";
   $("logBody").innerHTML = spec.lines.map(() => `<p class="log__text"><span class="t"></span><span class="u"></span></p>`).join("");
   $("logData").innerHTML = spec.data ?? "";
-  markData();
   $("logActions").innerHTML = spec.actions ?? "";
   $("logActions").hidden = !spec.actions;
   const ps = [...$("logBody").children] as HTMLElement[];
   spec.lines.forEach((l, i) => (ps[i].querySelector(".u")!.innerHTML = marked(l.text, 0, Infinity)));
   log.setAttribute("data-typing", "");
+  $("logStory").scrollTop = 0;
+  fit();
   void log.offsetWidth;
   log.setAttribute("data-shown", "");
   syncPanel();
@@ -149,6 +152,7 @@ async function showLog(spec: LogSpec): Promise<boolean> {
     if (token !== logToken) return false;
     const p = ps[i];
     const line = spec.lines[i].text;
+    follow(p);
     await speak({ text: spoken(line), clips: spec.lines[i].clips }, (_text, upto) => {
       if (token !== logToken) return;
       p.querySelector(".t")!.innerHTML = marked(line, 0, upto);
@@ -157,7 +161,18 @@ async function showLog(spec: LogSpec): Promise<boolean> {
     if (token !== logToken) return false;
   }
   log.removeAttribute("data-typing");
+  follow($("logData"));
   return true;
+}
+
+/** Whether the window is too short for the whole log. Then its story scrolls. */
+const fit = () => log.toggleAttribute("data-long", $("logStory").scrollHeight > $("logStory").clientHeight + 1);
+/** Where the story scrolls, bring this part of it into view: from its top, if it doesn't all fit. */
+function follow(part: HTMLElement) {
+  const story = $("logStory"), room = story.clientHeight;
+  if (!log.hasAttribute("data-long")) return;
+  const top = part.getBoundingClientRect().top - story.getBoundingClientRect().top + story.scrollTop;
+  story.scrollTo({ top: Math.min(top, top + part.offsetHeight + 20 - room), behavior: reducedMotion ? "auto" : "smooth" });
 }
 
 /** HTML for plain-text characters [from, to) of a line, with its *marked* phrase as <em>. */
@@ -179,16 +194,21 @@ function titleIn(el: HTMLElement, text: string) {
   el.innerHTML = text.split(" ").map((w, i) => `<i class="word" style="--i:${i}">${esc(w)}</i>`).join(" ");
 }
 
-const markData = () => log.toggleAttribute("data-has-data", !!$("logData").querySelector(".log__text"));
-
 /** Re-render only the data / actions part (claim state, time-lapse) without retyping. */
 function refreshLogParts(data?: string, actions?: string) {
   if (data !== undefined) $("logData").innerHTML = data;
-  markData();
   if (actions !== undefined) {
     $("logActions").innerHTML = actions;
     $("logActions").hidden = !actions;
   }
+  fit();
+  if (!log.hasAttribute("data-typing")) follow($("logData"));
+}
+/** Whether the wheel or a finger here moves some of the log's text, and so not the journey. */
+function scrolls(at: EventTarget | null): boolean {
+  for (let el = at as HTMLElement | null; el && el !== log; el = el.parentElement)
+    if (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY === "auto") return true;
+  return false;
 }
 
 /** Shift the 3D view so the system sits beside the log, not under it. */
@@ -248,6 +268,9 @@ function updateJourney() {
 
 // ================= navigation =================
 let sceneVisit = 0; // bumps on every scene change, so a scene's delayed steps can tell they've been left
+const CUT = SCENES.length; // where a change comes from when the one before it was cut short: the stage may show anything
+/** The stage shows the star the journey is at, so the camera can simply fly on. */
+const atStar = () => stage.mode === "system" && stage.sys === sys;
 async function goTo(n: number, opts: { force?: boolean } = {}) {
   n = Math.max(0, Math.min(LAST, n));
   if ((busy && !opts.force) || (n === scene && !opts.force)) return;
@@ -258,18 +281,20 @@ async function goTo(n: number, opts: { force?: boolean } = {}) {
   if (exploring) setExplore(false, false);
   if (piloting) setPilot(false, false);
   if (n !== 4) hideDossier();
-  const from = scene;
+  const from = busy && !atStar() ? CUT : scene;
   busy = true;
   scene = n;
-  sceneVisit++;
+  const visit = ++sceneVisit;
   reached = Math.max(reached, n);
   updateJourney();
   tick();
   try {
-    await enter(n, from);
+    await enter(n, from, () => visit === sceneVisit);
   } finally {
-    busy = false;
-    updateJourney();
+    if (visit === sceneVisit) {
+      busy = false;
+      updateJourney();
+    }
   }
 }
 const next = () => goTo(scene + 1);
@@ -299,19 +324,25 @@ async function begin() {
   if (scene === 0) void goTo(1);
 }
 
-async function enter(n: number, from: number) {
+/** Black over the whole screen, with the log gone, so that the stage can change unseen. */
+const blackout = (ms: number) => Promise.all([hideLog(), Number(getComputedStyle($("fade")).opacity) < 1 ? wash("#000", 1, ms) : 0]);
+
+/** Plays the way into a chapter. `here` says whether it is still the one wanted: after every wait it may not be,
+ *  and then the stage, the log and the fade belong to the newer one. */
+async function enter(n: number, from: number, here: () => boolean) {
   if (n === 0) return void home();
   if (from === 0) hush(); // the title may still be being read
   $("opening").classList.add("opening--gone");
   // going back (not the planet <-> system camera moves): fade through black
   if (n < from && !(n === 4 && from === 5)) {
-    await Promise.all([hideLog(), wash("#000", 1, 700)]);
+    await blackout(from === CUT ? 350 : 700);
+    if (!here()) return;
   }
   if (n === 1) {
     stage.showHorizon(target.star.color);
     void reveal();
-    const typed = Promise.all([stage.sunrise(2.6), sleep(reducedMotion ? 0 : 1300).then(() => 0)]);
-    await typed;
+    await stage.sunrise(2.6);
+    if (!here()) return;
     showLog({ layout: "center", question: QUESTIONS.mission, lines: INTRO.slice(0, 2), data: missionData() }).then((ok) => ok && autoNext(3400));
     return;
   }
@@ -319,12 +350,15 @@ async function enter(n: number, from: number) {
     // the log fades as the camera starts to push into the moon; its dark face fills the screen,
     // then the galaxy rises out of the black (the text arrives on the dark, as in the reference)
     const stars = cosmos.areaStars(target.x - 90, target.y - 90, 180, 180);
-    await Promise.all([hideLog(), from === 1 ? stage.dive(2.4) : wash("#000", 1, 700)]);
-    await wash("#000", 1, from === 1 ? 180 : 0);
+    if (from === 1) await Promise.all([hideLog(), stage.dive(2.4)]);
+    if (!here()) return;
+    await blackout(from === 1 ? 180 : 700);
+    if (!here()) return;
     stage.showGalaxy(stars, target.x, target.y, 0.9);
-    stage.galaxyFlight(20);
+    void stage.galaxyFlight(20);
     void reveal(1900);
     await sleep(500);
+    if (!here()) return;
     showLog({ layout: "left", question: QUESTIONS.galaxy, lines: [INTRO[2], courseLine(target)], data: galaxyData(target, stars) }).then((ok) => ok && autoNext(3400));
     return;
   }
@@ -337,52 +371,63 @@ async function enter(n: number, from: number) {
     warpSound(JUMP);
     const jump = stage.warpJump(JUMP, from === 2);
     await fading;
+    if (!here()) return;
     void reveal(300);
-    showLog({ layout: "center", question: QUESTIONS.jump, lines: [warpLine(target)], data: jumpData(sys !== target ? sys : null, target) });
+    void showLog({ layout: "center", question: QUESTIONS.jump, lines: [warpLine(target)], data: jumpData(sys !== target ? sys : null, target) });
     // the flash builds with the last of the acceleration and peaks as the jump ends
-    const me = sceneVisit; // a chapter click mid-jump leaves; the flash and the arrival must not follow it there
-    await Promise.all([jump, sleep(reducedMotion ? 0 : (JUMP - 0.52) * 1000 - (performance.now() - jumpAt)).then(async () => { if (me === sceneVisit) await Promise.all([wash("#fff", 1, 520), hideLog()]); })]);
-    if (me === sceneVisit) return void goTo(4, { force: true });
+    await Promise.all([jump, sleep(reducedMotion ? 0 : (JUMP - 0.52) * 1000 - (performance.now() - jumpAt)).then(async () => { if (here()) await Promise.all([wash("#fff", 1, 520), hideLog()]); })]);
+    if (here()) void goTo(4, { force: true });
     return;
   }
-  if (n === 4) return arrive(target, from);
+  if (n === 4) return arrive(target, from, here);
   if (n === 5) {
     if (!sys) return;
-    if (from === 6) {
-      stage.resume();
-      void reveal(900);
+    if (!atStar()) {
+      await blackout(500);
+      if (!here()) return;
+      if (stage.sys === sys) stage.resume();
+      else stage.showSystem(sys);
+      if (disco === undefined) void refreshDiscovery();
     }
+    void reveal(900);
     if (focus < 0) focus = Math.max(0, sys.planets.findIndex((p) => p.habitable));
     return flyby(focus);
   }
-  if (n === 6) return explorers();
+  if (n === 6) return explorers(from, here);
 }
 
 // ================= Act 3/4: arrival =================
-async function arrive(s: System, from: number) {
+async function arrive(s: System, from: number, here: () => boolean) {
   const fading = hideLog(); // fades alongside whatever the camera does next
-  const fresh = sys !== s || from === 3; // a jump always lands from its white flash, even back at the same star
-  sys = s;
-  if (fresh) {
-    focus = -1;
+  if (sys !== s || from === 3) {
+    sys = s;
     disco = undefined;
     claimState = {};
     history.replaceState(null, "", `#${s.x},${s.y}`);
     $("coordTxt").textContent = `· ${s.x}, ${s.y}`;
-    if (from !== 3) await Promise.all([fading, wash("#000", 1, 500)]); // skipped here: rise out of black, not the warp flash
-    stage.showSystem(s);
-    refreshDiscovery();
-    void reveal(from === 3 ? 1600 : 1300);
-    card(s.name, `${s.star.spectral} ${s.star.kind}`);
-    // the log starts while the camera is still settling in, as in the reference
-    await Promise.race([stage.arrive(), sleep(reducedMotion ? 0 : 3300)]);
-  } else if (from >= 5) {
-    focus = -1;
-    if (from === 6) stage.resume();
+  }
+  focus = -1;
+  const jumped = from === 3; // a jump always lands from its white flash, even back at the same star
+  if (jumped || !atStar()) {
+    if (!jumped) await blackout(500); // skipped here: rise out of black, not the warp flash
+    if (!here()) return;
+    const known = !jumped && stage.sys === s;
+    if (known) stage.resume();
+    else stage.showSystem(s);
+    if (disco === undefined) void refreshDiscovery();
+    void reveal(jumped ? 1600 : known ? 900 : 1300);
+    if (known && from === LAST) await stage.overview();
+    else {
+      card(s.name, `${s.star.spectral} ${s.star.kind}`);
+      // the log starts while the camera is still settling in, as in the reference
+      await Promise.race([stage.arrive(), sleep(reducedMotion ? 0 : 3300)]);
+    }
+  } else {
     void reveal(900);
-    await Promise.all([fading, stage.overview()]);
+    if (from >= 5) await stage.overview();
   }
   await fading;
+  if (!here()) return;
   const hurry = clock.ledger > 0 && !!chance(cosmos, s, clock.now(), 300_000 / LEDGER_MS); // its planets are about to line up: no time for the whole story
   void showLog({ layout: "left", question: QUESTIONS.arrival, lines: hurry ? captainsLog(s).slice(0, 1) : [...(tank.endless ? [] : [SUPPLY_LINE]), ...captainsLog(s)], data: systemData(), actions: systemActions() }); // narration never blocks paging
   showDossier(s);
@@ -473,10 +518,11 @@ async function refreshDiscovery(tries = 4) {
 // ================= Act 4: flyby =================
 async function flyby(i: number) {
   if (!sys) return;
-  const s = sys, p = s.planets[i];
+  const s = sys, p = s.planets[i], visit = sceneVisit;
   focus = i;
   card(`${s.name} ${p.letter}`, p.typeName);
   await Promise.all([hideLog(), stage.flyTo(i, true)]);
+  if (visit !== sceneVisit) return;
   // live: where the planet stands on its orbit in the current ledger
   const data = kv([
     ["Orbit", `${(p.orbitMAU / 1000).toFixed(3)} AU`],
@@ -500,13 +546,16 @@ async function pickPlanet(i: number) {
     focus = i;
     return goTo(5, { force: true });
   }
+  const visit = sceneVisit;
   busy = true;
   updateJourney();
   try {
     await flyby(i);
   } finally {
-    busy = false;
-    updateJourney();
+    if (visit === sceneVisit) {
+      busy = false;
+      updateJourney();
+    }
   }
 }
 
@@ -752,23 +801,28 @@ async function hall() {
       `<a class="contact-button" href="#/organise">Host a star hunt</a><span class="log__links">${link("joinhunt", "Join a hunt")}${out(about(CONTRACT), "The contract")}</span>`,
     );
   } catch (e) {
-    if (scene === 6) refreshLogParts(`<p class="log__text"><span class="err">${esc(friendly(e))}</span></p>`, "");
+    if (visit === sceneVisit) refreshLogParts(`<p class="log__text"><span class="err">${esc(friendly(e))}</span></p>`, "");
   }
 }
 
-async function explorers() {
+async function explorers(from: number, here: () => boolean) {
   const at = sys ?? target;
   const stars = cosmos.areaStars(at.x - 90, at.y - 90, 180, 180); // before the freeze, so the wipe starts clean
-  const fading = hideLog();
-  await sleep(reducedMotion ? 0 : 220);
-  await wipe("side", () => {
+  const show = () => {
     stage.showGalaxy(stars, at.x, at.y, 0.9);
-    stage.galaxyFlight(30, true);
-  });
+    void stage.galaxyFlight(30, true);
+  };
+  const fading = hideLog();
+  if (from === CUT) show(), void reveal(); // it is dark already
+  else {
+    await sleep(reducedMotion ? 0 : 220);
+    if (!here()) return;
+    await wipe("side", show, here);
+  }
   await fading;
-  const done = showLog({ layout: "left", question: QUESTIONS.explorers, lines: [HALL_LINE], data: `<p class="log__text"><span class="pending">Reading Stellar</span></p>` });
-  await hall();
-  void done;
+  if (!here()) return;
+  void showLog({ layout: "left", question: QUESTIONS.explorers, lines: [HALL_LINE], data: `<p class="log__text"><span class="pending">Reading Stellar</span></p>` });
+  void hall(); // however long Stellar takes, the way on is open
 }
 
 /** The star the title's first jump goes to, with the map of its system. */
@@ -784,7 +838,7 @@ async function latestDiscovery() {
   try {
     const [d] = await (await chain()).news(0.5), star = d && cosmos.systemAt(d.x, d.y);
     if (!star) return;
-    const { x, y } = await patchFor(DAILY, titleOf(dayAt(clock.unix())));
+    const { x, y } = await patchFor(DAILY, titleOf(dayAt(now())));
     if (Math.max(Math.abs(star.x - x), Math.abs(star.y - y)) <= REACH) return; // it could give away today's hidden star
     $("olDisco").textContent = star.name;
     $("olDiscoSub").textContent = `by ${d.pilot === myAddress() ? "you" : short(d.pilot)} · ledger ${fmt(d.ledger)}`;
@@ -803,7 +857,7 @@ function hallList(title: string, rows: string[][], empty: string) {
 /** A star's certificate of discovery, as the contract draws it. */
 async function certificateModal(s: System, fresh = false) {
   const at = spot(s);
-  if (!fresh) openModal("Certificate", `<span class="pending">Asking the contract to draw it</span>`);
+  const shown = fresh ? 0 : openModal("Certificate", `<span class="pending">Asking the contract to draw it</span>`);
   if (scene === 0) (target = s), showTarget(); // opened from a link: the journey goes to its star
   let html: string, src: string | null = null;
   try {
@@ -818,7 +872,8 @@ async function certificateModal(s: System, fresh = false) {
     if (fresh) return; // the claim is safe on the chain, and the star's page keeps the link
     html = `<p class="form-err">${esc(friendly(e))}</p>`;
   }
-  if (fresh ? sys === s && !busy && !modal.open : modal.open) openModal(fresh ? `${s.name} is yours` : "Certificate", html);
+  if (!(fresh ? sys === s && !busy && !modal.open : still(shown))) return;
+  openModal(fresh ? `${s.name} is yours` : "Certificate", html);
   if (src) modal.style.setProperty("--star", s.star.color), $("certAt")?.replaceWith(floating(src, `Certificate of discovery for ${s.name}`, s.star.color));
 }
 async function saveCertificate(star: string, btn: HTMLElement) {
@@ -847,13 +902,13 @@ async function dedicateModal(s: System) {
 /** What lines up soon around here, that nobody has claimed yet. */
 async function almanacModal() {
   const title = "Planets in line";
-  openModal(title, `<span class="pending">Working out the orbits</span>`);
+  const shown = openModal(title, `<span class="pending">Working out the orbits</span>`);
   await sleep(50); // the dialog first: this takes a moment
   if (!clock.ledger) return openModal(title, `<p class="form-err">Stellar did not answer, so the time there is not known. Please try again.</p>`);
   const { soon, rare, best } = almanac(cosmos, sys ?? target, clock.now());
   const some = [...soon.slice(0, 80), ...rare.slice(0, 80), ...best.slice(0, 40)];
   const taken = await (await chain()).claimed(some.map((s) => s.star)).catch(() => new Set<string>());
-  if (!modal.open) return;
+  if (!still(shown)) return;
   const free = (list: Coming[], n: number) => apart(list.filter((c) => !taken.has(spot(c.star))), n);
   const rows = (list: Coming[]) => list.map((c) => `<li><button data-act="warp" data-at="${spot(c.star)}"><i style="background:${c.star.star.color}"></i><b>${esc(c.star.name)}</b><span>${c.planets} of ${c.star.planets.length} planets</span><time data-ledger="${c.ledger}"></time></button></li>`).join("");
   const top = free(best, 2), rarely = rows([...free(rare, 4 - top.length), ...top]);
@@ -863,22 +918,16 @@ async function almanacModal() {
   tickAlignment();
 }
 
-/** A link to a name's star (#name=…) or a star's certificate (#cert=x,y). */
-function linked() {
+/** A link to a star (#x,y), a name's star (#name=…) or a star's certificate (#cert=x,y). `fresh`: it came while the page was open. */
+function linked(fresh = false) {
+  const there = fresh && targetFromHash();
+  if (there) return scene === 0 ? ((target = there), showTarget()) : scene === 3 && busy ? undefined : (modal.close(), warpTo(there));
   const cert = location.hash.match(/^#cert=(-?\d{1,7}),(-?\d{1,7})$/), star = cert && cosmos.systemAt(+cert[1], +cert[2]);
   if (star) return void certificateModal(star);
   const name = location.hash.match(/^#name=(.+)$/)?.[1];
   if (name) try { mineModal(decodeURIComponent(name), true); } catch { /* a broken link: the title is fine as it is */ }
 }
-async function copyLink(hash: string, btn: HTMLElement) {
-  const url = `${location.origin}${location.pathname}#${hash}`;
-  try {
-    await navigator.clipboard.writeText(url);
-    btn.textContent = "Link copied";
-  } catch {
-    prompt("Copy this link:", url); // the browser refused the clipboard
-  }
-}
+const copyHash = (hash: string, btn: HTMLElement) => copyLink(btn, `${location.origin}${location.pathname}#${hash}`);
 
 // ================= warps =================
 function brightestNear(cx: number, cy: number, r = 24) {
@@ -973,10 +1022,14 @@ const relight = () => record(async (c, say) => {
 
 // ================= wallet & dialogs =================
 const modal = $<HTMLDialogElement>("modal");
+let dialog = 0;
+/** Shows a dialog, and returns its number: an answer that comes later should first ask if it is `still` the one showing. */
 function openModal(title: string, html: string) {
   $("modalBody").innerHTML = `<div class="m-head"><h2>${esc(title)}</h2><button class="m-close" data-act="close">Close ✕</button></div>${html}`;
   if (!modal.open) modal.showModal(), raiseCursor();
+  return ++dialog;
 }
+const still = (n: number) => modal.open && n === dialog;
 
 /** Have the contract work out this star from scratch, and set its answer beside the browser's. */
 async function proofModal(s: System) {
@@ -1182,13 +1235,13 @@ function onAct(act: string, at?: string, el?: HTMLElement) {
   if (act === "dedicate") return void dedicateModal(cosmos.systemAt(...(at!.split(",").map(Number) as [number, number]))!);
   if (act === "carry") return void carryModal();
   if (act === "bring") return bringModal();
-  if (act === "copykey") return void navigator.clipboard.writeText(carried()).then(() => (el!.textContent = "Copied"), () => (el!.textContent = "This browser would not copy it"));
+  if (act === "copykey") return void copyLink(el!, carried(), "Copy this code:", "Copied");
   if (act === "tilt") return void askToTilt(stage).then((yes) => (el!.textContent = yes ? "Tilting is on" : "Your phone said no"));
   if (act === "certificate") return certificateModal(sys!);
   if (act === "savecert") return saveCertificate(at!, el!);
-  if (act === "copycert") return copyLink(`cert=${at}`, el!);
+  if (act === "copycert") return copyHash(`cert=${at}`, el!);
   if (act === "mine") return mineModal();
-  if (act === "copymine") return copyLink(`name=${encodeURIComponent(at!)}`, el!);
+  if (act === "copymine") return copyHash(`name=${encodeURIComponent(at!)}`, el!);
   if (act === "warp") return modal.close(), warpTo((at && cosmos.systemAt(...(at.split(",").map(Number) as [number, number]))) || randomNear());
   if (act === "jump") return jumpModal();
   if (act === "system") return goTo(4);
@@ -1225,7 +1278,7 @@ function bindJourney() {
     if (!t) return;
     if (scene === 3 && busy) return; // mid-jump: leaving would strand the warp tunnel and its flash (Skip hides for the same reason)
     if (t.dataset.step) return void (t.getAttribute("aria-disabled") !== "true" && goTo(+t.dataset.step, { force: +t.dataset.step !== scene }));
-    if (t.dataset.planet) return void pickPlanet(+t.dataset.planet);
+    if (t.dataset.planet) return modal.open && modal.close(), void pickPlanet(+t.dataset.planet); // the star record may be a dialog
     if (t.dataset.layer) {
       const on = t.getAttribute("aria-pressed") !== "true";
       t.setAttribute("aria-pressed", String(on));
@@ -1244,7 +1297,7 @@ function bindJourney() {
   // A gesture ends only after 250 ms without wheel events, so trackpad momentum can't fire a second scene.
   let wheelAcc = 0, armed = true, quiet = 0;
   addEventListener("wheel", (e) => {
-    if (exploring || piloting || modal.open || (e.target as HTMLElement).closest(".log__data")) return; // exploring: the wheel zooms
+    if (exploring || piloting || modal.open || scrolls(e.target)) return; // exploring: the wheel zooms
     stage?.nudge(e.deltaY); // every scroll moves the scene, even mid-transition
     if (scene === 0) return;
     clearTimeout(quiet);
@@ -1267,7 +1320,7 @@ function bindJourney() {
     tl = y;
   }, { passive: true });
   addEventListener("touchend", (e) => {
-    if (exploring || piloting || modal.open || scene === 0 || (e.target as HTMLElement).closest(".log__data, .log__actions")) return;
+    if (exploring || piloting || modal.open || scene === 0 || scrolls(e.target)) return;
     const dy = ty - e.changedTouches[0].clientY;
     if (Math.abs(dy) > 60) dy > 0 ? next() : prev();
   }, { passive: true });
@@ -1300,6 +1353,7 @@ function bindJourney() {
   stage.onDock = () => card("Docked", `Ring station · ${sys!.name}`);
   $("exploreExit").onclick = () => setExplore(false);
   addEventListener("resize", () => {
+    fit();
     if (scene !== 4 || !sys || busy || piloting || exploring) return syncPanel();
     narrow() ? hideDossier() : showDossier(sys);
     rerenderSystem(); // the "Star record" link comes and goes with the record
@@ -1314,11 +1368,11 @@ function bindJourney() {
 /** Back to the title, from anywhere. */
 const home = () => (history.replaceState(null, "", location.pathname + location.search), location.reload());
 
-const HUNT = /^#\/(?:(play|organise|run|screen|daily|report|events)(?:\/(\d{1,9}))?|(sky)(?:\/(G[A-Z2-7]{55}))?)$/;
+const HUNT = /^#\/(?:(play|organise|run|screen|daily|report|events)(?:\/(\d{1,9}))?|(sky)(?:\/(G[A-Z2-7]{55}))?)\/?$/;
 /** A hunt's pages take the stage instead of the journey. */
 async function hunt(page: string, id: number | string) {
   document.body.classList.add("hunting", `hunting--${page}`);
-  if (page === "play" && localStorage.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
+  if (page === "play" && store.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
   const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily), sky: () => import("./sky.ts").then((m) => m.sky), report: () => import("./report.ts").then((m) => m.report), events: () => import("./events.ts").then((m) => m.events) };
   const root = $("hunt"), status = $("status"), slow = setTimeout(() => (status.textContent = "Stellar is slow. Still trying"), PATIENCE);
   status.textContent = page === "daily" ? "Hiding today's star" : page === "sky" || page === "events" ? "Joining the stars" : "Finding the hunt";
@@ -1339,10 +1393,13 @@ async function hunt(page: string, id: number | string) {
 async function boot() {
   const brought = location.hash.match(/^#\/carry\/(S[A-Z2-7]{55})$/)?.[1];
   if (brought) history.replaceState(null, "", location.pathname + location.search); // a key has no business in the address bar
+  // a hunt's page without the hunt's number gives way to the one that leads to it
+  const bare = location.hash.match(/^#\/(play|run|screen|report)\/?$/)?.[1];
+  if (bare) history.replaceState(null, "", bare === "play" ? location.pathname + location.search : bare === "run" ? "#/organise" : "#/events");
   const found = location.hash.match(HUNT), route = found && ([found[0], found[1] ?? found[3], found[2] ?? found[4]] as const);
   if (route) document.body.classList.add("hunting");
   // between the journey and a hunt, or from one hunt to another, start afresh: only links within the journey open in place
-  addEventListener("hashchange", () => (route || HUNT.test(location.hash) || location.hash.startsWith("#/carry/") ? location.reload() : linked()));
+  addEventListener("hashchange", () => (route || HUNT.test(location.hash) || location.hash.startsWith("#/carry/") ? location.reload() : linked(true)));
   bindCursor();
   void document.fonts.load("500 16px Jost"); // painted on the cockpit's panels, which can't wait for it
   setSound(!isMuted(), false);
@@ -1371,7 +1428,7 @@ async function boot() {
     $("skyNote").hidden = false;
   });
   setInterval(tickAlignment, 500);
-  const today = dayAt(clock.unix());
+  const today = dayAt(now());
   if (route?.[1] === "sky") return hunt("sky", route[2] ?? "");
   if (route) return hunt(route[1], route[1] === "daily" ? Math.min(Number(route[2]) || today, today) : Number(route[2]));
 
@@ -1389,6 +1446,7 @@ async function boot() {
   $("beginBtn").focus({ preventScroll: true });
   linked();
   if (brought) bringModal(brought);
+  if (bare) joinModal();
   setTimeout(readTitle, 1600); // as the letters settle
 }
 

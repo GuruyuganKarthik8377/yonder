@@ -6,6 +6,7 @@ import { beaconAt, claimKey, LEDGERS_PER_DAY, readBeacons, recordKey, relight } 
 import { certificateId, starOf } from "yonder-kit/galaxy";
 import { Refusal, spot } from "./chain.ts";
 import type { Chain, Claimed, Discovery, Gathering, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import { now } from "./clock.ts";
 import type { NETWORK } from "./config.ts";
 import type { Told } from "./proof.ts";
 
@@ -32,8 +33,13 @@ const MOST_STARS = 500;
 const SPARE_BYTES = 4096;
 /** In stroops; Stellar gives back what storage does not use. */
 const SPARE_FEE = 200_000;
-/** How often to try again when others got in first. */
-const TRIES = 5;
+/** How often to try again when others got in first, and for how long at most. */
+const TRIES = 5, LONGEST_MS = 100_000;
+/** Seconds a signed call stays good for. */
+const GOOD_FOR = 60;
+/** The longest wait for one answer, and for the faucet, which makes a transaction of its own. */
+const PATIENT_MS = 25_000, FAUCET_MS = 45_000;
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export class Stellar implements Chain {
   readonly contract: string;
@@ -43,7 +49,7 @@ export class Stellar implements Chain {
   constructor(net: typeof NETWORK, contract: string) {
     this.#net = net;
     this.contract = contract;
-    this.#server = new rpc.Server(net.rpc);
+    this.#server = new rpc.Server(net.rpc, { timeout: PATIENT_MS });
   }
 
   // --- Reading ---
@@ -154,7 +160,7 @@ export class Stellar implements Chain {
   // --- Writing ---
 
   async fund(address: string): Promise<void> {
-    const answer = await fetch(`${this.#net.friendbot}?addr=${encodeURIComponent(address)}`);
+    const answer = await fetch(`${this.#net.friendbot}?addr=${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(FAUCET_MS) });
     if (answer.ok) return;
     if (answer.status === 429) throw new Refusal(0, "Stellar's test faucet is busy. Wait a few seconds and try again.");
     // It also refuses an account it has already filled, which is fine.
@@ -180,7 +186,10 @@ export class Stellar implements Chain {
       title: text(r.title), clue: text(r.clue), lock: bytes(r.lock), token: who(Asset.native().contractId(this.#net.passphrase)),
       prize: nativeToScVal(r.prize, { type: "i128" }), places: u32(r.places), ends_at: nativeToScVal(BigInt(r.endsAt), { type: "u64" }), min_stars: u32(r.minStars), listed: ScVal.scvBool(r.listed),
     });
-    const { value, ...receipt } = await this.#send(organiser, "create_hunt", who(organiser.publicKey()), rules);
+    const { value, ...receipt } = await this.#send(organiser, "create_hunt", who(organiser.publicKey()), rules).catch((e) => {
+      // The money's own contract refuses with a number that means something else in ours.
+      throw e instanceof Refusal && e.code === 10 ? new Refusal(0, "Your account doesn't hold that much test money. Offer smaller or fewer prizes.") : e;
+    });
     return { ...receipt, id: value as number };
   }
 
@@ -189,8 +198,21 @@ export class Stellar implements Chain {
   settle = (player: Keypair, hunt: number, star: Place) => this.#send(player, "settle", u32(hunt), who(player.publicKey()), i32(star.x), i32(star.y));
   dedicate = (pilot: Keypair, star: Place, to: string) => this.#send(pilot, "dedicate", who(pilot.publicKey()), i32(star.x), i32(star.y), text(to));
   hint = (organiser: Keypair, hunt: number, hint: string) => this.#send(organiser, "hint", u32(hunt), text(hint));
-  reveal = (organiser: Keypair, hunt: number, star: Place) => this.#send(organiser, "reveal", u32(hunt), i32(star.x), i32(star.y));
-  refund = (caller: Keypair, hunt: number) => this.#send(caller, "refund", u32(hunt));
+  reveal = (organiser: Keypair, hunt: number, star: Place) => this.#onceOver(() => this.#send(organiser, "reveal", u32(hunt), i32(star.x), i32(star.y)));
+  refund = (caller: Keypair, hunt: number) => this.#onceOver(() => this.#send(caller, "refund", u32(hunt)));
+
+  /** The contract's clock moves only when a ledger closes. So for a few seconds
+   *  after a hunt's time is up, the contract still says that it is running. */
+  async #onceOver<T>(call: () => Promise<T>): Promise<T> {
+    for (let left = 10; ; left--) {
+      try {
+        return await call();
+      } catch (e) {
+        if (!(e instanceof Refusal && e.code === 8) || !left) throw e;
+        await pause(1500);
+      }
+    }
+  }
 
   async solve(player: Keypair, hunt: number, signature: Uint8Array) {
     const { value, ...receipt } = await this.#send(player, "solve", u32(hunt), who(player.publicKey()), bytes(signature));
@@ -200,12 +222,11 @@ export class Stellar implements Chain {
   async relight(payer: Keypair, star: Place): Promise<Receipt> {
     const start = performance.now();
     await this.#payer(payer.publicKey());
-    const tx = await relight(this.#server, this.#net.passphrase, payer.publicKey(), this.contract, star);
+    const tx = await relight(this.#server, this.#net.passphrase, payer.publicKey(), this.contract, star, now());
     tx.sign(payer);
-    const { hash } = await this.#server.sendTransaction(tx);
-    const done = await this.#server.pollTransaction(hash, { attempts: 60, sleepStrategy: () => 700 });
-    if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Refusal(0, "Stellar did not relight it. Please try again.");
-    return { hash, seconds: (performance.now() - start) / 1000, fee: charged(done) };
+    const done = await this.#deliver(tx);
+    if (done?.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Refusal(0, "Stellar did not relight it. Please try again.");
+    return { hash: hashOf(tx), seconds: (performance.now() - start) / 1000, fee: charged(done) };
   }
 
   about = (address: string) => `${this.#net.explorer}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
@@ -214,7 +235,7 @@ export class Stellar implements Chain {
   #build(source: Account, method: string, ...args: xdr.ScVal[]) {
     return new TransactionBuilder(source, { fee: String(Number(BASE_FEE) * 100), networkPassphrase: this.#net.passphrase })
       .addOperation(new Contract(this.contract).call(method, ...args))
-      .setTimeout(60)
+      .setTimebounds(0, Math.floor(now()) + GOOD_FOR)
       .build();
   }
 
@@ -232,29 +253,51 @@ export class Stellar implements Chain {
     return rpc.assembleTransaction(draft, run).build();
   }
 
-  /** Sends a call and waits until it is in a ledger. In a crowd, another call can
-   *  change something between preparing and landing; then Stellar drops this one
-   *  whole, so it is safe to prepare it afresh and try again. */
+  /** Sends a signed call and waits until it is in a ledger, or never can be. It
+   *  counts once however often it is sent, so a connection that drops on the way
+   *  is no failure: it is sent or asked about again. Null if Stellar let it go. */
+  async #deliver(call: Transaction) {
+    const until = Number(call.timeBounds!.maxTime);
+    let there = false, dropped = false;
+    while (now() < until + 20) {
+      try {
+        if (!there) {
+          const { status, errorResult } = await this.#server.sendTransaction(call);
+          if (errorResult?.result.type === "txInsufficientBalance") throw new Refusal(0, "This account has run out of test money.");
+          there = status === "PENDING" || status === "DUPLICATE";
+          if (!there && !dropped) return null;
+        }
+        const seen = await this.#server.getTransaction(hashOf(call));
+        if (seen.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return seen;
+        if (seen.latestLedgerCloseTime > until) return null;
+      } catch (e) {
+        if (e instanceof Refusal) throw e;
+        dropped = true;
+      }
+      await pause(700);
+    }
+    throw new Refusal(0, "Stellar is taking longer than usual. Look again in a minute before you retry.");
+  }
+
+  /** Has a call done, and gives its answer. In a crowd, another call can change
+   *  something between preparing and landing; then Stellar drops this one whole,
+   *  so it is safe to prepare it afresh and try again. */
   async #send(signer: Keypair, method: string, ...args: xdr.ScVal[]): Promise<Receipt & { value: unknown }> {
     const start = performance.now();
     for (let left = TRIES; ; left--) {
       const draft = this.#build(await this.#payer(signer.publicKey()), method, ...args);
       const ready = await this.#prepare(draft);
       ready.sign(signer);
-      const sent = await this.#server.sendTransaction(ready);
-      if (sent.status !== "ERROR" && sent.status !== "TRY_AGAIN_LATER") {
-        const done = await this.#server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 700 });
-        if (done.status === rpc.Api.GetTransactionStatus.SUCCESS)
-          return { hash: sent.hash, seconds: (performance.now() - start) / 1000, fee: charged(done), value: done.returnValue && scValToNative(done.returnValue) };
-        // Not known to have failed: sending it again could do it twice.
-        if (done.status !== rpc.Api.GetTransactionStatus.FAILED) throw new Refusal(0, "Stellar is taking longer than usual. Look again in a minute before you retry.");
-      }
-      if (left <= 1) throw new Refusal(0, "Stellar is very busy. Please try again.");
-      await new Promise((r) => setTimeout(r, 500 + Math.random() * 2500));
+      const done = await this.#deliver(ready);
+      if (done?.status === rpc.Api.GetTransactionStatus.SUCCESS)
+        return { hash: hashOf(ready), seconds: (performance.now() - start) / 1000, fee: charged(done), value: done.returnValue && scValToNative(done.returnValue) };
+      if (left <= 1 || performance.now() - start > LONGEST_MS) throw new Refusal(0, "Stellar is very busy. Please try again.");
+      await pause(500 + Math.random() * 2500);
     }
   }
 }
 
+const hashOf = (call: Transaction) => Array.from(call.hash(), (b) => b.toString(16).padStart(2, "0")).join("");
 const charged = (done: rpc.Api.GetSuccessfulTransactionResponse) => Number(done.resultXdr.feeCharged) / 1e7;
 
 /** What a claim remembers besides who and where. */

@@ -1,6 +1,7 @@
 // Pilot badges: small achievements for flying the lander, with a short title sequence when one is earned.
-// Kept in this browser only (localStorage). They are not discoveries and never go on chain.
+// Kept in this browser only. They are not discoveries and never go on chain.
 import { beaconSound } from "./audio.ts";
+import { store } from "./store.ts";
 import { wait } from "./ui.ts";
 
 /** Title, what earned it, how to earn it, and its emblem: line art in a 64-unit square. */
@@ -19,19 +20,13 @@ export type BadgeId = keyof typeof BADGES;
 const KEY = "yonder.badges", LANDED = "yonder.landed";
 function read(key: string): Set<string> {
   try {
-    const v = JSON.parse(localStorage.getItem(key) ?? "[]");
+    const v = JSON.parse(store.getItem(key) ?? "[]");
     return new Set(Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
   } catch {
     return new Set(); // unreadable storage: start fresh rather than break the flight
   }
 }
-function write(key: string, set: Set<string>) {
-  try {
-    localStorage.setItem(key, JSON.stringify([...set]));
-  } catch {
-    /* storage full or blocked (private mode): the badge still shows, it just won't be remembered */
-  }
-}
+const write = (key: string, set: Set<string>) => store.setItem(key, JSON.stringify([...set]));
 
 /** Award a badge once; celebrates the first time only. */
 export function award(id: BadgeId) {

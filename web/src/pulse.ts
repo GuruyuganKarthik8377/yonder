@@ -31,7 +31,7 @@ export function pulse(net: typeof NETWORK, contract: string, hear: (b: Beat, sec
   const claims = async () => {
     if (!claimsFrom) return (claimsFrom = last + 1), 0;
     const body = { jsonrpc: "2.0", id: 1, method: "getEvents", params: { startLedger: claimsFrom, filters: [{ type: "contract", contractIds: [contract], topics: [[CLAIMED, "*"]] }], pagination: { limit: 50 } } };
-    const { result } = await (await fetch(net.rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const { result } = await (await fetch(net.rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(EVERY) })).json();
     if (!result) return 0; // it has not reached that ledger yet
     claimsFrom = result.latestLedger + 1;
     return result.events.length as number;
@@ -39,7 +39,7 @@ export function pulse(net: typeof NETWORK, contract: string, hear: (b: Beat, sec
   const beat = async () => {
     if (!document.hidden)
       try {
-        const answer = await fetch(`${net.horizon}/ledgers?order=desc&limit=6`);
+        const answer = await fetch(`${net.horizon}/ledgers?order=desc&limit=6`, { signal: AbortSignal.timeout(EVERY) });
         if (!answer.ok) throw new Error(`${answer.status}`);
         const { newest, transactions } = since((await answer.json())._embedded.records, last);
         last = newest;

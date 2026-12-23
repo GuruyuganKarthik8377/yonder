@@ -179,6 +179,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 /* ---------- journey arc ---------- */
 .journey { --j: #ffe3bd; --j-ring: rgba(255, 232, 205, 0.16); position: fixed; left: 50%; top: 20px; z-index: 5; width: 260px; translate: -50% 0; opacity: 0; visibility: hidden; transition: opacity 0.5s, visibility 0s 0.5s; pointer-events: none; }
 .journey--on { opacity: 1; visibility: visible; transition: opacity 0.5s; }
+@media (max-width: 1240px) { .journey { top: 72px; } } /* below the header's buttons, which would run into it */
 .journey__arc { display: block; width: 100%; height: 26px; overflow: visible; fill: none; stroke: var(--j); stroke-opacity: 0.28; stroke-width: 1; mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
 .journey__steps { margin: 0; padding: 0; list-style: none; }
 .journey__step { position: absolute; left: var(--x, 0); top: var(--y, 0); width: 28px; height: 28px; margin: -14px 0 0 -14px; pointer-events: auto; }
@@ -203,7 +204,8 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .site-footer { position: fixed; left: 24px; right: 24px; bottom: 24px; z-index: 5; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; color: #fff; font: 400 14px/1.4 var(--para); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.5; mix-blend-mode: difference; pointer-events: none; transition: opacity 0.2s; }
 .site-footer:hover, .site-footer:focus-within { opacity: 1; }
 .site-footer__credits, .site-footer__links { margin: 0; pointer-events: auto; }
-.site-footer__links { display: flex; gap: 1.6em; align-items: baseline; }
+.site-footer__credits { max-width: calc(50vw - 56px); } /* clear of the scroll cue in the middle */
+.site-footer__links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 1.6em; max-width: calc(50vw - 56px); align-items: baseline; }
 .site-footer__time button { padding: 5px 0.2em; margin: -5px 0; letter-spacing: inherit; text-transform: inherit; text-decoration: none; opacity: 0.7; }
 .site-footer__time button[aria-pressed="true"] { opacity: 1; text-decoration: underline; text-underline-offset: 0.3em; }
 .site-footer__link { letter-spacing: inherit; text-transform: inherit; padding: 5px 0; margin: -5px 0; color: inherit; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.4); text-underline-offset: 0.3em; transition: text-decoration-color 0.2s; }
@@ -218,6 +220,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
   color: var(--text); font: 300 clamp(15px, 1.4vw, 23px) / 1.55 var(--para); letter-spacing: 0.015em;
   text-shadow: var(--log-shadow); pointer-events: none;
 }
+.log__story { display: contents; }
 .log[data-shown] { --log-o: 1; }
 .log[data-shown] .log__actions, .log[data-shown] .log__data { pointer-events: auto; }
 .log__text, .log__data, .log__actions, .log::before { transition: opacity 0.6s ease-in-out; }
@@ -234,13 +237,26 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .log__links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4em 1.6em; }
 .log__link { padding: 4px 0; color: var(--text); font: 400 12px/1.4 var(--para); letter-spacing: 0.2em; text-transform: uppercase; text-decoration: underline; text-decoration-color: rgba(255, 232, 205, 0.4); text-underline-offset: 0.35em; opacity: 0.75; text-shadow: 0 0 6px rgba(0, 0, 0, 0.45); transition: opacity 0.2s; }
 .log__link:hover { opacity: 1; text-decoration-color: currentColor; }
+@media (max-height: 680px) { :root { --bar: 66px; } }
 
 /* placements */
 .log--center { left: 50%; top: 27%; width: min(46em, 100vw - 64px); text-align: center; font-size: clamp(14px, min(1.4vw, 2.3vh), 26px); transform: translateX(-50%) var(--lean); } /* sized by height, as the scene is: the headline stays on the moon's dark face */
 .log--center .log__q { font-size: 2.75em; }
 .log--center .log__text { text-wrap: balance; }
-.log--left { left: max(16px, 5.5vw); top: 50%; width: min(23em, 38vw); font-size: clamp(14px, min(1.45vw, (100vh - 190px) / 31), 23px); transform: translateY(-50%) var(--lean); } /* a full Arrival is about 31 em tall: it must clear the bars */
-@media (min-width: 761px) and (max-width: 1399px) { .log--left { font-size: clamp(13px, (100vh - 160px) / 37, 18.5px); } } /* narrower lines, and a link more: about 36 em tall */
+.log--left { left: max(16px, 5.5vw); top: 50%; width: min(28em, 38vw); max-height: calc(100vh - 2 * var(--bar)); display: flex; flex-direction: column; font-size: clamp(14px, min(1.45vw, (100vh - 160px) / 38), 23px); transform: translateY(-50%) var(--lean); } /* sized so that a full Arrival clears the bars */
+/* and where a window is too short for it (data-long), the story scrolls as it is told, and what there is to do stays in sight under it */
+.log--left .log__story { display: block; min-height: 0; margin: 0 -16px; padding: 14px 16px; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.log--left[data-shown][data-long] .log__story { pointer-events: auto; -webkit-mask-image: linear-gradient(transparent, #000 14px calc(100% - 20px), transparent); mask-image: linear-gradient(transparent, #000 14px calc(100% - 20px), transparent); }
+.log--left[data-long] .log__actions { margin-top: 0.4em; }
+.log--left .log__actions { flex: none; }
+@media (min-width: 769px) and (max-width: 1399px) { .log--left { width: min(29em, 40vw); font-size: clamp(13px, (100vh - 160px) / 37, 18.5px); } } /* a link more */
+@media (min-width: 769px) and (max-height: 800px) { /* laptops: closer lines */
+  .log--left { padding-block: 0; }
+  .log--left .log__q { font-size: 1.85em; }
+  .log--left .log__text + .log__text { margin-top: 0.55em; }
+  .log--left .log__data .log__text { margin-top: 0.75em; }
+  .log--left .log__actions { gap: 0.7em; margin-top: 0.8em; }
+}
 .log--left .log__actions { align-items: flex-start; }
 .log--left .log__links { justify-content: flex-start; }
 
@@ -374,12 +390,47 @@ body:has(.log--dialog[open] .adrift) :is(#log, #dossier, #shipHint, #labels, #cu
   .journey__label { margin-top: 1px; font-size: 10px; letter-spacing: 0.25em; }
   .site-footer { left: 16px; right: 16px; bottom: 16px; font-size: 10px; }
   .site-footer__links { flex-direction: column; align-items: flex-end; gap: 10px; }
+  .site-footer__mark { display: none; }
   .scroll-cue { bottom: 9px; }
-  .log { font-size: 14px; padding: 1em 0.6em; display: flex; flex-direction: column; --lean: none; }
-  .log > * { order: 2; }
+}
+
+/* phones either way up: the text sits low, over the scene */
+@media (max-width: 768px), (max-height: 480px) {
+  .log { font-size: 14px; padding: 1em 0.6em; display: flex; flex-direction: column; --lean: translate(0); }
   .log__text { line-height: 1.4; }
-  .log--left { left: 16px; right: 16px; width: auto; top: auto; bottom: 86px; transform: none; max-height: 52vh; overflow-y: auto; scrollbar-width: none; }
+  .log--left { left: 16px; right: 16px; width: auto; top: auto; bottom: 80px; transform: none; max-height: 54vh; }
+  .log--left .log__actions { flex: none; gap: 10px; margin-top: 6px; }
+  .log--left .log__links { flex-wrap: nowrap; max-width: 100%; padding-right: 32px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
+  .log--left .log__hall { max-height: none; }
   .log--center { width: calc(100vw - 32px); }
+  .log--center .log__list { margin-top: 8vh; }
+}
+
+/* a phone on its side: little height, so the bars are thin, the text keeps to the left, and the title gives up its extras */
+@media (max-height: 480px) {
+  :root { --bar: 58px; }
+  .brand, .site-actions { top: 10px; }
+  .journey { top: 60px; }
+  .journey__label, .ship-hint, .opening__sky, .opening__line, #timeCtl { display: none !important; }
+  .site-footer { bottom: 12px; }
+  .scroll-cue { bottom: 6px; }
+  .log--left { right: auto; bottom: 58px; width: min(52vw, 32em); max-height: calc(100vh - 142px); }
+  .log--center { top: 80px; }
+  .log--center .log__q { font-size: 1.9em; }
+  .log--center .log__data { display: none; }
+  .opening__header { bottom: 58px; }
+  .opening__word { --size: min(8vw, 17vh); }
+  .opening__subtitle { margin-top: 0.5em; font-size: 14px; }
+  .opening__start { margin-top: 0.9em; }
+  .opening__start .opening__start-button { margin-block: 0; padding-block: 1em; }
+  .opening__more { gap: 0 1.4em; max-width: none; margin-top: 8px; font-size: 13px; }
+  #dailyLink { flex-basis: auto; }
+}
+@media (max-width: 768px) and (max-height: 600px) { .opening__sky, .log--center .log__data { display: none; } }
+@media (max-width: 374px) {
+  .site-actions { gap: 0.2em; }
+  #walletBtn { padding-inline: 0.6em; letter-spacing: 0; }
+  .brand svg { width: 30px; height: 30px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -574,6 +625,7 @@ body:has(.pilot-hud[data-shot="3"]) .plabel--here::after { display: none; }
 .ship-hint:hover { border-color: var(--hab); color: var(--hab); }
 body.ship-ready .ship-hint { display: flex; }
 @media (pointer: coarse) { .ship-hint kbd { display: none; } .ship-hint span { margin: 0; } }
+@media (max-width: 1100px) { body.ship-ready .ship-hint { display: none; } } /* it would meet the text: the star's own links offer the lander */
 
 /* ---------- pilot badges (badges.ts): an emblem that draws itself over a flare of sunrise, then the name in the title's lettering ---------- */
 .badge { position: fixed; left: 50%; top: calc(var(--bar) + 7vh); z-index: 8; display: grid; justify-items: center; width: min(760px, 100vw); padding: 26px 16px 34px; translate: -50% 0; text-align: center; pointer-events: none; transition: opacity 0.8s ease, filter 0.8s ease; }

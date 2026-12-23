@@ -2,14 +2,16 @@
 import QRCode from "qrcode";
 import type { Hunter, Snapshot } from "./chain.ts";
 import { Refusal, spot } from "./chain.ts";
+import { now } from "./clock.ts";
 import type { Helm } from "./helm.ts";
 import { constellation, finders, homes as homesOf, results } from "./crew.ts";
-import { follow, pageUrl, patch } from "./live.ts";
+import { follow } from "./follow.ts";
+import { pageUrl, patch } from "./live.ts";
 import { savePoster } from "./poster.ts";
 import { beaconSound, tick as click } from "./audio.ts";
 import { fullScreen, stayAwake } from "./device.ts";
 import { card, wash } from "./show.ts";
-import { clockText, h, now, nth, plural, xlm } from "./ui.ts";
+import { clockText, h, nth, plural, xlm } from "./ui.ts";
 
 export async function screen(root: HTMLElement, helm: Helm, id: number) {
   const { chain, galaxy, stage } = helm;
@@ -72,7 +74,7 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
     sea.tag(live.crew.filter((p) => p.home).map((p) => ship(p, !!seen && !was.get(p.address)?.home)));
     help.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)));
     const r = results(live.crew);
-    tally.textContent = `${plural(r.joined, "explorer")} aboard · ${plural(r.settled, "star")} claimed · ${r.found} of ${live.hunt.places} ${live.hunt.places === 1 ? "prize" : "prizes"} won`;
+    tally.textContent = `${plural(r.joined, "explorer")} aboard · ${plural(r.settled, "star")} claimed · ${r.found} of ${plural(live.hunt.places, "prize")} won`;
     const news = seen && !seen.revealed && live.revealed;
     seen = live;
     if (over()) finale();

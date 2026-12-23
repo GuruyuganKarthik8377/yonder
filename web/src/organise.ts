@@ -6,18 +6,27 @@ import type { System } from "yonder-kit/galaxy";
 import { lockFor } from "yonder-kit/hunt";
 import type { Snapshot } from "./chain.ts";
 import { plain, Refusal, spot } from "./chain.ts";
+import { now } from "./clock.ts";
 import { XLM } from "./config.ts";
 import type { Helm } from "./helm.ts";
 import { results } from "./crew.ts";
 import { stayAwake } from "./device.ts";
-import { follow, pageUrl, patch } from "./live.ts";
+import { follow } from "./follow.ts";
+import { pageUrl, patch } from "./live.ts";
 import { saveSheet } from "./report.ts";
-import { keepSecret, organiser, secretOf } from "./session.ts";
+import { keepOpened, keepSecret, openedHunts, organiser, secretOf } from "./session.ts";
+import { store } from "./store.ts";
 import { MAX_TITLE, tidyTitle, titled } from "./words.ts";
 import { copyLink, link as plainLink } from "./sheet.ts";
-import { busy, clockText, h, now, nth, plural, xlm } from "./ui.ts";
+import { busy, clockText, dayText, h, nth, plural, xlm } from "./ui.ts";
 
 const FACT_NAMES: Record<Fact, string> = { cls: "Kind of star", worlds: "How many worlds", living: "Worlds with life", ringed: "Rings", comet: "Comet", belt: "Asteroid belt", initial: "First letter" };
+
+/** A new account holds 10,000 test XLM. Some of it goes on fees. */
+const MOST_PRIZES = 9000;
+/** The contract keeps this many hints for a hunt. */
+const MOST_HINTS = 10;
+const QUIET = "Stellar is not answering. Still trying.";
 
 /** Keeps the star in the middle of what the panel leaves free. */
 function beside(helm: Helm, panel: HTMLElement) {
@@ -33,9 +42,10 @@ function beside(helm: Helm, panel: HTMLElement) {
 
 export async function organise(root: HTMLElement, helm: Helm) {
   const { chain, galaxy } = helm;
+  if (!store.lasts()) throw new Refusal(0, "This browser is set to keep nothing, so it could not run your hunt once it is open. Let this site keep data, or use another browser.");
   helm.leaveTitle();
   const key = organiser(), address = key.publicKey();
-  let stars: System[] = [], star: System, said = new Set<Fact>();
+  let stars: System[] = [], star: System, said = new Set<Fact>(), sky = Promise.resolve();
 
   const field = (label: string, input: HTMLElement, help = "") => h("label.f", {}, h("span", {}, label), input, help && h("small", {}, help));
   const title = h("input.f", { type: "text", maxLength: MAX_TITLE, placeholder: "Stellar workshop, Chennai", required: true });
@@ -48,6 +58,7 @@ export async function organise(root: HTMLElement, helm: Helm) {
   const create = h("button.contact-button", {}, "Open the hunt");
 
   function pick() {
+    if (!stars.length) return; // the sky is still being worked out
     // A star with a story, whose clue leaves a fair number to search.
     for (let i = 0; i < 60; i++) {
       star = stars[Math.floor(Math.random() * stars.length)];
@@ -69,49 +80,60 @@ export async function organise(root: HTMLElement, helm: Helm) {
       type: "checkbox", checked: said.has(f),
       onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? said.add(f) : said.delete(f), draw()),
     }), FACT_NAMES[f])));
-    create.disabled = !said.size;
+    create.disabled = !said.size || create.classList.contains("busy");
   }
 
-  async function newSky() {
+  /** One after another, so that the last title typed is the one that counts. */
+  const newSky = () => (sky = sky.then(async () => {
     ({ stars } = await patch(galaxy, address, tidyTitle(title.value)));
     pick();
-  }
+  }));
   title.addEventListener("change", () => ((title.value = tidyTitle(title.value)), titled(title.value) && void newSky()));
 
   const submit = (e: Event) => {
     e.preventDefault();
-    error.textContent = titled(title.value) ? "" : "An event's name can have English letters, numbers, spaces and - ' , ! ? : ( ).";
-    if (error.textContent) return title.focus();
+    const name = (title.value = tidyTitle(title.value)), total = Number(prize.value) * Number(places.value);
+    const [wrong, where] = !titled(name) ? [`An event's name can have up to ${MAX_TITLE} English letters, numbers, spaces and - ' , ! ? : ( ).`, title]
+      : total > MOST_PRIZES ? [`That is ${total.toLocaleString("en")} XLM in prizes. A test account holds about 10,000, so keep the total to ${MOST_PRIZES.toLocaleString("en")}.`, prize] : ["", null];
+    error.textContent = wrong;
+    if (where) return where.focus();
     void busy(create, "Preparing your account", async (tell) => {
-      const name = title.value;
+      form.querySelectorAll("fieldset").forEach((f) => (f.disabled = true)); // nothing may change under a hunt that is being opened
+      await sky;
       // The sky depends on the title, so make sure the star is in this one.
       const centre = await patchFor(address, name);
       if (Math.abs(star.x - centre.x) > 150 || Math.abs(star.y - centre.y) > 150) await newSky();
+      const hidden = star, facts = [...said];
       await chain.fund(address);
       tell("Locking the prizes in");
       const endsAt = Math.floor(now()) + Number(minutes.value) * 60;
-      const lock = await lockFor({ organiser: address, title: name, endsAt }, star.x, star.y);
+      const lock = await lockFor({ organiser: address, title: name, endsAt }, hidden.x, hidden.y);
       const { id } = await chain.createHunt(key, {
-        title: name, clue: clue(say(star, said)), lock, prize: BigInt(prize.value) * XLM, places: Number(places.value), endsAt, minStars: Number(holders.value), listed: listed.checked,
+        title: name, clue: clue(say(hidden, facts)), lock, prize: BigInt(Number(prize.value)) * XLM, places: Number(places.value), endsAt, minStars: Number(holders.value), listed: listed.checked,
       });
-      keepSecret(chain.contract, id, { star: { x: star.x, y: star.y }, said: [...said] });
+      keepSecret(chain.contract, id, { star: { x: hidden.x, y: hidden.y }, said: facts });
+      keepOpened(chain.contract, { id, title: name, endsAt });
       location.hash = `#/run/${id}`;
-    }, (why) => (error.textContent = plain(why)));
+    }, (why) => (error.textContent = plain(why))).finally(() => form.querySelectorAll("fieldset").forEach((f) => (f.disabled = false)));
   };
 
+  const mine = openedHunts(chain.contract).slice(-4).reverse();
+  const form = h("form", { onsubmit: submit },
+    h("fieldset", {}, h("legend", {}, "1 · Your event"), field("Its name", title, "It goes on every certificate earned there, with the date, and each name gets its own patch of the galaxy."),
+      h("label.fact", {}, listed, "Show our constellation on the map of events")),
+    h("fieldset", {}, h("legend", {}, "2 · The hidden star"), hidden, h("button.log__link", { type: "button", onclick: pick }, "Choose another star")),
+    h("fieldset", {}, h("legend", {}, "3 · The clue"), words, meter, facts, h("small", {}, "Facts you leave out can be hints later.")),
+    h("fieldset", {}, h("legend", {}, "4 · The prizes"), h("div.grid", {},
+      field("Test XLM for each winner", prize), field("How many winners", places), field("Minutes", minutes),
+      field("Certificates needed to join", holders, "0 lets everyone in."))),
+    error, create,
+    h("small", {}, "Test network only: the money has no value. The key that runs this hunt stays in this browser, so keep using this computer."));
   const panel = h("section.panel", {},
     h("h1", {}, "Hide a star"),
     h("p", {}, "Everyone in the room makes their first Stellar transactions, then races to find the star you hide. It takes about ten minutes, and nobody needs a wallet."),
-    h("form", { onsubmit: submit },
-      h("fieldset", {}, h("legend", {}, "1 · Your event"), field("Its name", title, "It goes on every certificate earned there, with the date, and each name gets its own patch of the galaxy."),
-        h("label.fact", {}, listed, "Show our constellation on the map of events")),
-      h("fieldset", {}, h("legend", {}, "2 · The hidden star"), hidden, h("button.log__link", { type: "button", onclick: pick }, "Choose another star")),
-      h("fieldset", {}, h("legend", {}, "3 · The clue"), words, meter, facts, h("small", {}, "Facts you leave out can be hints later.")),
-      h("fieldset", {}, h("legend", {}, "4 · The prizes"), h("div.grid", {},
-        field("Test XLM for each winner", prize), field("How many winners", places), field("Minutes", minutes),
-        field("Certificates needed to join", holders, "0 lets everyone in."))),
-      error, create,
-      h("small", {}, "Test network only: the money has no value. The key that runs this hunt stays in this browser, so keep using this computer.")));
+    mine.length > 0 && h("section", {}, h("h2", {}, "Your hunts"), h("ul.mystars", {}, ...mine.map((m) =>
+      h("li", {}, h("button", { onclick: () => (location.hash = `#/run/${m.id}`) }, h("b", {}, m.title), h("span", {}, now() < m.endsAt ? "Running now" : dayText(m.endsAt))))))),
+    form);
   root.append(panel);
   beside(helm, panel);
   await newSky();
@@ -129,16 +151,17 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
   const star = galaxy.systemAt(secret.star.x, secret.star.y)!;
   const link = pageUrl(`play/${id}`), over = () => now() >= live.hunt.endsAt;
 
-  const clock = h("strong.clock"), tally = h("p"), table = h("table"), hints = h("div"), finish = h("div"), error = h("p.err", { role: "alert" });
+  const clock = h("strong.clock"), tally = h("p"), table = h("table"), told = h("div.told"), coming = h("div"), finish = h("div"), error = h("p.err", { role: "alert" });
   const fail = (e: unknown) => (error.textContent = plain(e));
-  const custom = h("input.f", { type: "text", maxLength: 140, placeholder: "Or write your own hint", ariaLabel: "Your own hint" });
+  const custom = h("input.f", { type: "text", maxLength: 140, placeholder: "Or write your own hint", ariaLabel: "Your own hint" }), send = h("button.contact-button", {}, "Send");
   const give = (button: HTMLButtonElement, text: string, fact?: Fact) => busy(button, "Sending", async () => {
     error.textContent = "";
     await chain.hint(key, id, text);
     if (fact) secret.said.push(fact), keepSecret(chain.contract, id, secret);
-    custom.value = "";
+    else custom.value = "";
     await feed.look();
   }, fail).then(draw);
+  const own = h("form.row", { onsubmit: (e: Event) => (e.preventDefault(), !send.disabled && custom.value.trim() && void give(send, custom.value.trim())) }, custom, send);
 
   stayAwake();
   helm.leaveTitle();
@@ -148,7 +171,7 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
       h("div", {}, h("p", {}, "Players scan this, or open ", h("a", { href: link, target: "_blank" }, link)),
         h("a.contact-button", { href: pageUrl(`screen/${id}`), target: "_blank" }, "Open the big screen"),
         h("small", {}, "Keep this page to yourself: the star behind it is the hidden one."))),
-    h("section", {}, h("h2", {}, "The clue"), h("p.clue", {}, live.hunt.clue), hints),
+    h("section", {}, h("h2", {}, "The clue"), h("p.clue", {}, live.hunt.clue), told, coming, own),
     finish, error,
     h("section", {}, h("h2", {}, "Players"), tally, table));
   root.append(panel);
@@ -156,19 +179,25 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
   void helm.look(star);
 
   const shareReport = plainLink("Copy its link", () => void copyLink(shareReport, pageUrl(`report/${id}`)));
+  const state = () => JSON.stringify([live.crew, live.hints, live.revealed, live.hunt.refunded, over()]);
+  let drawn = "";
   function draw() {
+    drawn = state();
     const r = results(live.crew);
-    tally.textContent = [plural(r.joined, "player"), `${r.settled} with a home star`, `${r.found} of ${live.hunt.places} prizes won`, r.typical !== null && `${clockText(r.typical)} to find it, typically`].filter(Boolean).join(" · ");
+    tally.textContent = [plural(r.joined, "player"), `${r.settled} with a home star`, `${r.found} of ${plural(live.hunt.places, "prize")} won`, r.typical !== null && `${clockText(r.typical)} to find it, typically`].filter(Boolean).join(" · ");
     table.replaceChildren(h("tr", {}, ...["Player", "Home star", "Found it", "Time taken"].map((t) => h("th", {}, t))),
       ...live.crew.map((p) => h("tr", {}, h("td", {}, p.nickname), h("td", {}, p.home ? galaxy.systemAt(p.home.x, p.home.y)!.name : "-"), h("td", {}, p.place ? nth(p.place) : "-"), h("td", {}, p.place ? clockText(p.solvedAt - p.joinedAt) : "-"))));
 
     const offer = nextHint(stars, star, secret!.said), fit = (...more: Fact[]) => matching(stars, say(star, [...secret!.said, ...more])).length;
     const next = offer && fit(offer) < fit() ? offer : null; // a hint that rules nothing out is no help
-    const said = live.hints.map((t) => h("p.hint", {}, t.text));
-    if (!hints.querySelector(".busy") && document.activeElement !== custom) {
-      const ready = next && h("button.contact-button", { onclick: () => give(ready!, sentence(say(star, [next]), next), next) }, "Give this hint");
-      const send = h("button.contact-button", {}, "Send");
-      hints.replaceChildren(...said, ...(over() ? [] : [...(next ? [h("div.next", {}, h("p", {}, sentence(say(star, [next]), next), h("small", {}, `Leaves ${fit(next)} of the ${fit()} stars that fit now`)), ready)] : []), h("form.row", { onsubmit: (e: Event) => (e.preventDefault(), custom.value.trim() && give(send, custom.value.trim())) }, custom, send)]));
+    const room = !over() && live.hints.length < MOST_HINTS;
+    told.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)));
+    told.hidden = !live.hints.length;
+    own.hidden = !room;
+    if (!coming.querySelector(".busy")) {
+      const ready = h("button.contact-button", { onclick: () => next && void give(ready, sentence(say(star, [next]), next), next) }, "Give this hint");
+      coming.hidden = !next || !room;
+      coming.replaceChildren(...(next ? [h("div.next", {}, h("p", {}, sentence(say(star, [next]), next), h("small", {}, `Leaves ${fit(next)} of the ${fit()} stars that fit now`)), ready)] : []));
     }
 
     if (!finish.querySelector(".busy")) {
@@ -189,11 +218,15 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
     }
   }
 
-  const feed = follow(chain, id, 3000, (s) => ((live = s), draw()), (lost) => lost && (error.textContent = "Stellar is not answering. Still trying."));
-  let was = over();
+  // Only when something has changed: a button redrawn under a finger misses its tap.
+  const changed = () => state() !== drawn && draw();
+  const feed = follow(chain, id, 3000, (s) => ((live = s), changed()), (lost) => {
+    if (lost) error.textContent = QUIET;
+    else if (error.textContent === QUIET) error.textContent = "";
+  });
   setInterval(() => {
     clock.textContent = over() ? "The hunt is over" : `${clockText(live.hunt.endsAt - now())} left`;
-    if (over() !== was) (was = over()), draw();
+    changed();
   }, 500);
   draw();
 }

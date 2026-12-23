@@ -53,11 +53,11 @@ export async function readBeacons(server: rpc.Server, contract: string, stars: {
 }
 
 /** A transaction, ready to sign, that gives a claim its full life again. */
-export async function relight(server: rpc.Server, passphrase: string, payer: string, contract: string, star: { x: number; y: number }): Promise<Transaction> {
+export async function relight(server: rpc.Server, passphrase: string, payer: string, contract: string, star: { x: number; y: number }, now = Date.now() / 1000): Promise<Transaction> {
   const tx = new TransactionBuilder(await server.getAccount(payer), { fee: "100", networkPassphrase: passphrase })
     .addOperation(Operation.extendFootprintTtl({ extendTo: FULL_LIFE }))
     .setSorobanData(new SorobanDataBuilder().setReadOnly([claimKey(contract, star.x, star.y)]).build())
-    .setTimeout(60)
+    .setTimebounds(0, Math.floor(now) + 60)
     .build();
   return server.prepareTransaction(tx);
 }

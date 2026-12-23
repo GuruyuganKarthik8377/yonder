@@ -5,18 +5,22 @@ import type { Fact, Facts } from "yonder-kit/clue";
 import type { System } from "yonder-kit/galaxy";
 import { keyAt, opens, sign } from "yonder-kit/hunt";
 import { tick as click } from "./audio.ts";
-import type { Place, Receipt, Snapshot } from "./chain.ts";
+import type { Hunter, Place, Receipt, Snapshot } from "./chain.ts";
 import { plain, Refusal, spot } from "./chain.ts";
-import { constellation, finders, homes as homesOf } from "./crew.ts";
+import { now } from "./clock.ts";
+import { caughtUp, constellation, finders, homes as homesOf } from "./crew.ts";
 import type { Helm } from "./helm.ts";
-import { follow, patch } from "./live.ts";
+import { follow } from "./follow.ts";
+import { patch } from "./live.ts";
 import { lesson } from "./lesson.ts";
 import { ignite } from "./moments.ts";
 import { stayAwake } from "./device.ts";
 import { guest, keepNickname, keepStep, markFunded, nickname, ruledOut, ruleOut, trail } from "./session.ts";
 import { about, button, Certificate, colours, link, Sheet, written } from "./sheet.ts";
 import { $, sleep, wash } from "./show.ts";
-import { busy, clockText, h, now, nth, plural, xlm } from "./ui.ts";
+import { store } from "./store.ts";
+import { busy, clockText, h, nth, plural, xlm } from "./ui.ts";
+import { MAX_NICKNAME, nicknamed, tidyNickname } from "./words.ts";
 
 /** Lighting up more stars than this says nothing. */
 const MANY = 400;
@@ -48,26 +52,32 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
   const fail = (e: unknown) => ((error = plain(e)), draw());
   let learning: (() => HTMLElement[]) | null = null;
   const proof = () => receipt && written(chain, receipt);
+  /** What this page has seen itself do here. */
+  const did: Partial<Hunter> = {};
+  const know = (s: Snapshot, more: Partial<Hunter> = {}) => (live = { ...s, crew: caughtUp(s.crew, address, Object.assign(did, more)) });
 
   // --- Coming aboard: on the title, over the sunrise ---
 
   function title() {
-    const { hunt } = live, title = $("opening"), name = h("input.f", { type: "text", maxLength: 20, placeholder: "Your nickname", ariaLabel: "Your nickname", autocomplete: "off", required: true, value: nickname() });
+    const { hunt } = live, title = $("opening"), name = h("input.f", { type: "text", maxLength: MAX_NICKNAME, placeholder: "Your nickname", ariaLabel: "Your nickname", autocomplete: "off", required: true, value: nickname() });
     const go = h("button.contact-button.opening__start-button", {}, "Come aboard"), wrong = h("p.err", { role: "alert" });
     const enter = (e: Event) => {
       e.preventDefault();
       if (go.disabled) return;
-      wrong.textContent = "";
+      const called = tidyNickname(name.value);
+      wrong.textContent = nicknamed(called) ? "" : "Write your nickname in English letters or numbers.";
+      if (wrong.textContent) return name.focus();
+      name.value = called;
       void busy(go, "Making your account", async (say) => {
         await chain.fund(address);
         markFunded(address);
         say("Joining the hunt");
-        receipt = await chain.join(key, id, name.value.trim()).catch((e) => {
+        receipt = await chain.join(key, id, called).catch((e) => {
           if (e instanceof Refusal && e.code === 9) return null; // joined in another tab
           throw e;
         });
-        if (receipt) keepStep(chain.contract, id, "join", receipt);
-        keepNickname(name.value.trim());
+        if (receipt) keepStep(chain.contract, id, "join", receipt), know(live, { nickname: called, joinedAt: Math.floor(now()) });
+        keepNickname(called);
         await feed.look();
         await rise();
       }, (e) => (wrong.textContent = plain(e)));
@@ -75,7 +85,9 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     title.querySelector(".opening__line")!.textContent = "A star hunt";
     title.querySelector(".opening__subtitle")!.replaceChildren(h("b", {}, hunt.title), hunt.prize ? `Find the hidden star and win ${xlm(hunt.prize)} of test money.` : `The first ${plural(hunt.places, "finder")} win.`);
     title.querySelector(".opening__start")!.replaceWith(h("form.opening__start.aboard", { onsubmit: enter }, name, go, wrong,
-      h("small", {}, "No wallet needed: this makes you a Stellar account on the test network. Your nickname will be public, so don't use your full name.")));
+      h("small", {}, "No wallet needed: this makes you a Stellar account on the test network. Your nickname will be public, so don't use your full name."),
+      hunt.minStars > 0 && h("small", {}, `This hunt is for explorers who already hold ${plural(hunt.minStars, "certificate")}. `, h("a", { href: "#" }, "Claim a star")),
+      !store.lasts() && h("small", {}, "This browser is set to keep nothing, so leave this page open until the hunt is over.")));
     title.classList.add("opening--ready");
   }
 
@@ -103,6 +115,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
         error = "";
         receipt = await ignite(stage, () => chain.settle(key, id, s));
         keepStep(chain.contract, id, "settle", receipt);
+        know(live, { home: { x: s.x, y: s.y }, settledAt: Math.floor(now()) });
         landed = true;
         await Promise.all([feed.look(), page.clear(3.2)]);
       }, fail).finally(draw),
@@ -162,11 +175,13 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     say("You found it! Telling Stellar");
     const secret = await keyAt(terms, s.x, s.y);
     const { prize } = live.hunt;
-    receipt = await ignite(stage, () => chain.solve(key, id, sign(secret, chain.contract, id, address)), ({ place }) => {
+    const solved = await ignite(stage, () => chain.solve(key, id, sign(secret, chain.contract, id, address)), ({ place }) => {
       const rank = place === 1 ? "First to find it" : `${nth(place)} place`;
       return prize ? { big: xlm(prize), small: rank } : { big: "Found it", small: rank };
     });
-    keepStep(chain.contract, id, "solve", receipt);
+    receipt = solved;
+    keepStep(chain.contract, id, "solve", solved);
+    know(live, { place: solved.place, solvedAt: Math.floor(now()) });
     stage.sweep(8.5);
     await Promise.all([feed.look(), page.clear(8)]);
   }
@@ -208,11 +223,11 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     return [
       h("p.moment", {}, p.place === 1 ? "First to find it" : `${nth(p.place)} place`),
       h("h2", {}, "You found the hidden star."),
-      h("p", {}, live.hunt.prize ? `${xlm(live.hunt.prize)} is already in your account.` : "Your place is on Stellar for good.", " Keep it secret: others are still looking."),
+      h("p", {}, live.hunt.prize ? `${xlm(live.hunt.prize)} is already in your account.` : "Your place is on Stellar for good.", live.hunt.finders < live.hunt.places ? " Keep it secret: others are still looking." : " That was the last prize."),
       proof(), h("div.row", {}, learn(), helm.at && link("Back to the stars", () => void back())), mine(),
     ];
   }
-  const full = () => [h("h2", {}, "Every prize has been won."), h("p", {}, "Watch the big screen for the constellation you all made."), h("div.row", {}, learn()), mine()];
+  const full = () => [h("h2", {}, "Every prize has been won."), h("p", {}, "Watch the big screen for the constellation you all made."), h("div.row", {}, learn(), helm.at && link("Back to the stars", () => void back())), mine()];
   /** While others are still looking, or afterwards: what it all meant. */
   const learn = () => button("What did you just do?", {
     onclick: () => {
@@ -277,11 +292,15 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
   }
   // --- Drawing ---
 
-  let shown = "";
+  let shown = "", leaving = false;
   function draw() {
     const now = step();
     if (now === "join") return; // the title is showing
-    if (now === "over" && helm.at) return void helm.map().then(draw);
+    if (now === "over" && helm.at) {
+      if (leaving) return;
+      leaving = true;
+      return void helm.map().finally(() => ((leaving = false), draw()));
+    }
     shown = now;
     const parts = learning && now !== "settle" ? learning() : { settle, landed: moment, hunt, won, full, over: ended }[now]();
     sheet.replaceChildren(...[...parts, error && h("p.err", { role: "alert" }, error)].filter((p) => p instanceof HTMLElement));
@@ -306,7 +325,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     if (shown || step() === "over") sheet.hidden || draw();
   };
   const feed = follow(chain, id, 4000, (s) => {
-    live = s;
+    know(s);
     if (s.revealed) void verify(s.revealed);
     changed();
   }, (lost) => root.classList.toggle("lost", lost));

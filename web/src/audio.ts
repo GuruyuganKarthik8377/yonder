@@ -1,12 +1,14 @@
 // Every sound but the voices is synthesized here, and shares one master volume.
 // On a developer's own machine, music.mp3 and docking.mp3 in web/local-media/
 // (kept out of git) play in place of the drone. The built site has none of this.
+import { store } from "./store.ts";
+
 let ctx: AudioContext | null = null;
 let master: GainNode;
 let score: GainNode; // all the music
 let music: GainNode;
 const MUSIC = 0.75, UNDER_VOICE = 0.3;
-let muted = localStorage.getItem("yonder.muted") === "1";
+let muted = store.getItem("yonder.muted") === "1";
 
 export const isMuted = () => muted;
 
@@ -32,7 +34,7 @@ export function initAudio() {
 
 export function setMuted(m: boolean, keep = true) {
   muted = m;
-  if (keep) localStorage.setItem("yonder.muted", m ? "1" : "0");
+  if (keep) store.setItem("yonder.muted", m ? "1" : "0");
   if (ctx) master.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.1);
 }
 

@@ -4,25 +4,27 @@ import type { System } from "yonder-kit/galaxy";
 import { patchFor } from "yonder-kit/clue";
 import { tick as click } from "./audio.ts";
 import type { Gathering } from "./chain.ts";
-import { atlas, constellation, finders, homes } from "./crew.ts";
+import { now } from "./clock.ts";
+import { atlas, constellation, finders, settlers } from "./crew.ts";
 import type { Helm } from "./helm.ts";
 import { pageUrl } from "./live.ts";
 import { button, copyLink, link, Sheet } from "./sheet.ts";
 import { wash } from "./show.ts";
-import { dayText, h, now, plural } from "./ui.ts";
+import { dayText, h, plural } from "./ui.ts";
 
 interface Shown extends Gathering {
-  /** Its stars, where they are drawn. */
+  /** Its stars, where they are drawn, and who claimed each. */
   stars: System[];
+  names: string[];
 }
 
 export async function events(root: HTMLElement, helm: Helm) {
   const { chain, galaxy, stage } = helm;
   const read = async (): Promise<Shown[]> => {
     const all = await chain.gatherings();
-    const found = (await Promise.all(all.map(async (g) => ({ ...g, homes: homes(g.crew, await patchFor(g.hunt.organiser, g.hunt.title)) })))).filter((g) => g.homes.length);
-    const at = atlas(found.map((g) => g.homes));
-    return found.map(({ homes, ...g }, i) => ({ ...g, stars: homes.map((s, j) => ({ ...galaxy.systemAt(s.x, s.y)!, ...at[i][j] })) }));
+    const found = (await Promise.all(all.map(async (g) => ({ ...g, settlers: settlers(g.crew, await patchFor(g.hunt.organiser, g.hunt.title)) })))).filter((g) => g.settlers.length);
+    const at = atlas(found.map((g) => g.settlers.map((p) => p.home)));
+    return found.map(({ settlers, ...g }, i) => ({ ...g, names: settlers.map((p) => p.nickname), stars: settlers.map(({ home }, j) => ({ ...galaxy.systemAt(home.x, home.y)!, ...at[i][j] })) }));
   };
   const all = await read(), whose = new Map(all.flatMap((e) => e.stars.map((s) => [s, e])));
   helm.chart({ centre: { x: 0, y: 0 }, stars: all.flatMap((e) => e.stars), around: [], flat: true });
@@ -62,7 +64,7 @@ export async function events(root: HTMLElement, helm: Helm) {
     sheet.scrollTop = 0;
     const label = (e: Shown) => ({ star: e.stars.reduce((a, b) => (b.y < a.y ? b : a)), el: h("span.name.event", { className: `name event${running(e) ? " me" : ""}` }, h("b", {}, e.hunt.title)) });
     sea.light(open ? open.stars : whose.keys());
-    sea.tag(open ? open.crew.flatMap((p) => (p.home ? [p] : [])).slice(0, open.stars.length).map((p, i) => ({ star: open!.stars[i], el: h("span.name", {}, h("b", {}, p.nickname)) })) : all.map(label));
+    sea.tag(open ? open.stars.map((star, i) => ({ star, el: h("span.name", {}, h("b", {}, open!.names[i])) })) : all.map(label));
     sea.frame(open ? open.stars : all.flatMap((e) => e.stars), open ? 1.9 : 1.5);
   }
   sea.onpick = (s) => pick(whose.get(s)!);

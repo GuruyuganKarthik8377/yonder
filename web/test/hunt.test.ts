@@ -11,7 +11,7 @@ import { REFUSALS, Refusal } from "../src/chain.ts";
 import type { Hunter, Rules } from "../src/chain.ts";
 import { atlas, constellation, finders, homes, results } from "../src/crew.ts";
 import { Rehearsal } from "../src/rehearsal.ts";
-import { tidyTitle, titled } from "../src/words.ts";
+import { nicknamed, tidyNickname, tidyTitle, titled } from "../src/words.ts";
 
 const galaxy = await Galaxy.load(readFileSync(new URL("../../kit/galaxy.wasm", import.meta.url)));
 const refused = (code: number) => (e: unknown) => e instanceof Refusal && e.code === code;
@@ -149,6 +149,13 @@ test("an event's name follows the contract's rule", () => {
   for (const good of ["Stellar Workshop (Chennai): Day 1!", "Who's there?", "x".repeat(60)]) assert.ok(titled(good), good);
   for (const bad of ["", "  ", "!?", "a.com", "<b>", "caf\u00e9", "a & b", 'a"b', "x".repeat(61)]) assert.ok(!titled(bad), bad);
   assert.equal(tidyTitle("  S\u00e3o Paulo &  C\u00f3digo \u2013 Amma\u2019s "), "Sao Paulo and Codigo - Amma's");
+});
+
+test("a nickname is made to fit the contract's rule before anything is sent", () => {
+  for (const good of ["Ana", "a_b-c 9", "x".repeat(20)]) assert.ok(nicknamed(good) && tidyNickname(good) === good, good);
+  for (const bad of ["", " ", "--", "Jos\u00e9", "a.b", "x".repeat(21)]) assert.ok(!nicknamed(bad), bad);
+  const tidied = { "  Jos\u00e9 \u{1f680} ": "Jose", "Stra\u00dfe": "Strasse", "\u0141ukasz S\u00f8rensen": "Lukasz Sorensen", "r.k. narayan": "rk narayan", "\u0b95\u0bc1\u0bb0\u0bc1": "", "a b c d e f g h i j k l": "a b c d e f g h i j" };
+  for (const [typed, name] of Object.entries(tidied)) assert.equal(tidyNickname(typed), name);
 });
 
 test("results count only what happened", () => {

@@ -57,12 +57,12 @@ export const button = (label: string, props: Record<string, unknown>) => h("butt
 export const link = (label: string, onclick: () => void) => h("button.log__link", { onclick: () => (click(), onclick()) }, label);
 
 /** Copies a link, and says so on the button that asked. */
-export async function copyLink(from: HTMLElement, url: string) {
+export async function copyLink(from: HTMLElement, url: string, ask = "Copy this link:", done = "Link copied") {
   try {
     await navigator.clipboard.writeText(url);
-    from.textContent = "Link copied";
+    from.textContent = done;
   } catch {
-    prompt("Copy this link:", url); // the browser refused the clipboard
+    prompt(ask, url); // the browser refused the clipboard
   }
 }
 

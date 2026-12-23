@@ -5,7 +5,7 @@ import type { Chain, Receipt, Snapshot } from "./chain.ts";
 import type { Trail } from "./session.ts";
 import { button, link } from "./sheet.ts";
 import { short } from "./sky.ts";
-import { h, plural, xlm } from "./ui.ts";
+import { h, xlm } from "./ui.ts";
 
 interface Card {
   ask: string;
@@ -42,7 +42,7 @@ function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string |
     }] : []),
     ...(hunt.prize > 0n ? [{
       ask: "Who pays the finders?", choices: ["The contract", "Your host, by hand", "A bank"], right: 0,
-      told: `The contract. Your host had to lock all ${plural(hunt.places, "prize")} of ${xlm(hunt.prize)} in it before anyone could join. The right answer releases one at once, so nobody has to trust the host to pay later.`,
+      told: `The contract. Your host had to lock ${hunt.places > 1 ? `all ${hunt.places} prizes` : "the prize"} of ${xlm(hunt.prize)} in it before anyone could join. The right answer releases one at once, so nobody has to trust the host to pay later.`,
       proof: took("Yours", did.solve),
     }] : []),
   ];

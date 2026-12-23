@@ -2,15 +2,17 @@
 // Every number is read from Stellar as the page opens.
 import type { Place, Snapshot } from "./chain.ts";
 import { Refusal, spot } from "./chain.ts";
+import { now } from "./clock.ts";
 import { constellation, finders, homes, results } from "./crew.ts";
 import type { Helm } from "./helm.ts";
 import { opens } from "yonder-kit/hunt";
-import { follow, pageUrl, patch } from "./live.ts";
+import { follow } from "./follow.ts";
+import { pageUrl, patch } from "./live.ts";
 import { savePoster } from "./poster.ts";
 import { copyLink, link, Sheet } from "./sheet.ts";
 import { wash } from "./show.ts";
 import { short } from "./sky.ts";
-import { clockText, dayText, h, now, nth, spell, xlm } from "./ui.ts";
+import { clockText, dayText, h, nth, spell, xlm } from "./ui.ts";
 
 export async function report(root: HTMLElement, helm: Helm, id: number) {
   const { chain, galaxy, stage } = helm;
@@ -75,6 +77,7 @@ export async function report(root: HTMLElement, helm: Helm, id: number) {
   sketch();
   void check();
   if (live.revealed && live.hunt.refunded) return; // nothing more can happen
+  const ending = over() ? 0 : setInterval(() => over() && (clearInterval(ending), draw()), 1000);
   follow(chain, id, 5000, (s) => {
     const people = (x: Snapshot) => JSON.stringify(x.crew), same = people(s) === people(live);
     if (same && s.hints.length === live.hints.length && !!s.revealed === !!live.revealed && s.hunt.refunded === live.hunt.refunded) return;

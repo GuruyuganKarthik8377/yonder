@@ -4,15 +4,16 @@ import { Keypair } from "@stellar/stellar-sdk";
 import type { Fact } from "yonder-kit/clue";
 import type { Chain, Place, Receipt } from "./chain.ts";
 import type { Daybook, Entry } from "./daybook.ts";
+import { store } from "./store.ts";
 
 const read = <T>(key: string): T | null => {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "null");
+    return JSON.parse(store.getItem(key) ?? "null");
   } catch {
     return null;
   }
 };
-const write = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
+const write = (key: string, value: unknown) => store.setItem(key, JSON.stringify(value));
 
 /** In development, ?as=ana keeps several guests apart in one browser. */
 const as = (import.meta.env.DEV && new URLSearchParams(location.search).get("as")) || "guest";
@@ -49,6 +50,15 @@ export interface Secret {
 }
 export const secretOf = (contract: string, hunt: number) => read<Secret>(`yonder hunt ${contract} ${hunt}`);
 export const keepSecret = (contract: string, hunt: number, secret: Secret) => write(`yonder hunt ${contract} ${hunt}`, secret);
+
+/** The hunts this browser opened, oldest first: only it can run them. */
+export interface Opened {
+  id: number;
+  title: string;
+  endsAt: number;
+}
+export const openedHunts = (contract: string) => read<Opened[]>(`yonder hunts ${contract}`) ?? [];
+export const keepOpened = (contract: string, hunt: Opened) => write(`yonder hunts ${contract}`, [...openedHunts(contract), hunt].slice(-20));
 
 /** The stars a guest has ruled out in a hunt, as "x,y". */
 export const ruledOut = (contract: string, hunt: number) => new Set(read<string[]>(`yonder ${as} ruled out ${contract} ${hunt}`) ?? []);

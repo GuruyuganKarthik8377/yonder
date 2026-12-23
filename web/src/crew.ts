@@ -44,10 +44,21 @@ function median(of: number[]): number | null {
   return n.length ? (n.length % 2 ? n[mid] : (n[mid - 1] + n[mid]) / 2) : null;
 }
 
-/** The home stars of a crew. A script could claim one far outside the hunt's
+/** The players with a home star. A script could claim one far outside the hunt's
  *  patch of galaxy, and those are left out of the picture. */
-export const homes = (crew: Hunter[], centre: Place): Place[] =>
-  crew.flatMap((p) => (p.home && Math.max(Math.abs(p.home.x - centre.x), Math.abs(p.home.y - centre.y)) <= REACH ? [p.home] : []));
+export const settlers = (crew: Hunter[], centre: Place) =>
+  crew.filter((p): p is Hunter & { home: Place } => !!p.home && Math.max(Math.abs(p.home.x - centre.x), Math.abs(p.home.y - centre.y)) <= REACH);
+/** Their stars. */
+export const homes = (crew: Hunter[], centre: Place): Place[] => settlers(crew, centre).map((p) => p.home);
+
+/** A crew with what a player has just done in it: Stellar's answer to the next
+ *  question can still be a moment behind its answer to the last one. */
+export function caughtUp(crew: Hunter[], address: string, did: Partial<Hunter>): Hunter[] {
+  const seat = crew.find((p) => p.address === address);
+  if (!seat) return did.nickname ? [...crew, { address, nickname: did.nickname, joinedAt: 0, place: 0, solvedAt: 0, home: null, settledAt: 0, ...did }] : crew;
+  if ((seat.home || !did.home) && (seat.place || !did.place)) return crew;
+  return crew.map((p) => (p === seat ? { ...p, ...(!p.home && did.home && { home: did.home, settledAt: did.settledAt! }), ...(!p.place && did.place && { place: did.place, solvedAt: did.solvedAt! }) } : p));
+}
 
 /** How far apart the map of events sets its constellations, and the widest one. */
 const SPACING = 32, WIDE = 21;

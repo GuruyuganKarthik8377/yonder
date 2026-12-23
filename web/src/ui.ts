@@ -21,10 +21,12 @@ export function h<K extends keyof HTMLElementTagNameMap = "div">(what: K | `${K}
 export const PATIENCE = 9000;
 export const SLOW = "Stellar is slow right now. This is still going, so keep the page open.";
 
-/** Runs a button's work once at a time, showing what is happening. */
+/** Runs a button's work once at a time, showing what is happening. The buttons
+ *  beside it wait too: none of them makes sense halfway. */
 export async function busy(button: HTMLButtonElement, doing: string, work: (say: (doing: string) => void) => Promise<void>, failed: (why: unknown) => void) {
   const label = button.textContent!;
-  button.disabled = true;
+  const beside = [...(button.closest(".row")?.querySelectorAll("button") ?? [])].filter((b) => b !== button && !b.disabled);
+  for (const b of [button, ...beside]) b.disabled = true;
   button.classList.add("busy");
   button.textContent = doing;
   const slow = h("p.slow", { role: "status" }, SLOW), timer = setTimeout(() => (button.closest(".row") ?? button).after(slow), PATIENCE);
@@ -35,7 +37,7 @@ export async function busy(button: HTMLButtonElement, doing: string, work: (say:
   } finally {
     clearTimeout(timer);
     slow.remove();
-    button.disabled = false;
+    for (const b of [button, ...beside]) b.disabled = false;
     button.classList.remove("busy");
     button.textContent = label;
   }
@@ -56,5 +58,4 @@ export const dayText = (at: number) => new Date(at * 1000).toLocaleDateString("e
 export const xlm = (stroops: bigint) => `${Number(stroops) / 1e7} XLM`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const nth = (n: number) => n + (["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? "th");
-export const now = () => Date.now() / 1000;
 export const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

@@ -1063,12 +1063,15 @@ export class Stage {
     out.getContext("2d")!.drawImage(src, 0, 0);
   }
 
-  /** Back to the system after another scene used the stage (Explorers shows the galaxy). */
+  /** Back to the system after another scene used the stage (Explorers and Galaxy show the galaxy). */
   resume() {
     if (!this.sys) return;
     this.galaxy.visible = this.horizon.visible = false;
     this.system.visible = true;
     this.mode = "system";
+    this.follow = null;
+    if (this.hzRing) this.hzRing.visible = this.layers.zone;
+    this.controls.minDistance = 0.3;
     this.controls.enabled = true;
   }
 

@@ -48,9 +48,11 @@
 
     <!-- The log: the titles and narration of every scene -->
     <section id="log" class="log log--earth" aria-live="polite">
-      <h2 class="log__q" id="logQ"></h2>
-      <div class="log__body" id="logBody"></div>
-      <div class="log__data" id="logData"></div>
+      <div class="log__story" id="logStory">
+        <h2 class="log__q" id="logQ"></h2>
+        <div class="log__body" id="logBody"></div>
+        <div class="log__data" id="logData"></div>
+      </div>
       <div class="log__actions" id="logActions"></div>
     </section>
 
@@ -157,7 +159,7 @@
       <button class="contact-button" id="exploreExit">Back to the journey</button>
     </div>
     <footer class="site-footer">
-      <p class="site-footer__credits">Yonder © 2026 <span class="site-footer__sep">·</span> <span id="netName">—</span><span id="blockWrap"> · Ledger <span id="blockNum">—</span></span> <span id="coordTxt"></span></p>
+      <p class="site-footer__credits"><span class="site-footer__mark">Yonder © 2026 <span class="site-footer__sep">·</span> </span><span id="netName">—</span><span id="blockWrap"> · Ledger <span id="blockNum">—</span></span> <span id="coordTxt"></span></p>
       <nav class="site-footer__links">
         <span class="site-footer__time" id="timeCtl" hidden>Time <button data-speed="1" aria-pressed="true">×1</button> <button data-speed="20" aria-pressed="false">×20</button> <button data-speed="200" aria-pressed="false">×200</button></span>
         <a class="site-footer__link" id="chainLink" href="#" target="_blank" rel="noopener">The contract</a>
