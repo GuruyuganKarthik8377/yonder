@@ -94,6 +94,11 @@ export class Galaxy {
     return new Galaxy(instance.exports as unknown as Exports);
   }
 
+  /** The colour of each class of star, hottest first. */
+  get colors(): string[] {
+    return this.#classes.map((c) => c.color);
+  }
+
   #read(count: number): Float64Array {
     return new Float64Array(this.#wasm.memory.buffer, this.#wasm.buffer(), count);
   }

@@ -1,7 +1,10 @@
 // The moments worth stopping for: something of yours being written to Stellar.
 import { beaconSound, chargeSound } from "./audio.ts";
+import { buzz } from "./device.ts";
 import type { Stage } from "./scene.ts";
 import { sleep } from "./show.ts";
+
+const WON = [40, 60, 40, 60, 240];
 
 interface Words {
   big: string;
@@ -17,6 +20,7 @@ export async function ignite<T>(stage: Stage, work: () => Promise<T>, won?: (res
   try {
     const result = await work();
     if (here()) stage.beacon.fire(won?.(result)), beaconSound();
+    won ? buzz(...WON) : buzz(80);
     return result;
   } catch (e) {
     if (here()) stage.beacon.quench();
@@ -32,6 +36,6 @@ export async function listen(stage: Stage, sec: number, found: Words | null) {
   stage.beacon.charge();
   await sleep(sec * 1000);
   hum();
-  if (found) stage.beacon.fire(found), beaconSound();
-  else stage.beacon.quench();
+  if (found) stage.beacon.fire(found), beaconSound(), buzz(...WON);
+  else stage.beacon.quench(), buzz(25);
 }

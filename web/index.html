@@ -15,6 +15,8 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Sunrise over a planet's edge, a ring station above it, and the title Yonder: 640 billion stars." />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="manifest" href="%BASE_URL%yonder.webmanifest" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-180.png" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23ffe3bd' stroke-width='2'%3E%3Crect width='32' height='32' rx='7' fill='%230b0a10' stroke='none'/%3E%3Cpath transform='rotate(-20 16 17)' d='M3 17A13 4.5 0 0 1 29 17'/%3E%3Ccircle cx='16' cy='17' r='6.5' fill='%230b0a10'/%3E%3Cpath transform='rotate(-20 16 17)' d='M3 17A13 4.5 0 0 0 29 17'/%3E%3C/svg%3E" />
   </head>
   <body class="page">
@@ -35,6 +37,7 @@
         <p class="opening__subtitle">Every star computed, never stored. Some have never been seen.</p>
         <p class="opening__start"><button class="contact-button opening__start-button" id="beginBtn" data-gone>Begin the expedition</button><a class="contact-button opening__host" href="#/organise">Host a star hunt</a><span class="opening__more"><a class="opening__roll" id="dailyLink" href="#/daily">Play the Daily Star</a><button class="opening__roll" data-act="joinhunt">Join a hunt</button><button class="opening__roll" data-act="mine">Find the star for your name</button></span></p>
       </div>
+      <p class="opening__sky" id="skyNote" hidden>Each shooting star is a real transaction on Stellar</p>
       <p class="opening__status" id="status">Computing the universe</p>
       <dl class="opening__live" aria-label="Live">
         <div><dt>First jump</dt><dd id="olTarget">—</dd><dd class="sub" id="olTargetSub"></dd><dd id="olMap"></dd><dd><button class="opening__roll" id="olRoll">Pick another star</button></dd></div>

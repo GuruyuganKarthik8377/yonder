@@ -57,3 +57,18 @@ export const ruleOut = (contract: string, hunt: number, spots: Set<string>) => w
 /** The Daily Stars this guest has played. */
 export const daybook = (): Daybook => read<Daybook>(`yonder ${as} daily`) ?? {};
 export const keepDay = (day: number, entry: Entry) => write(`yonder ${as} daily`, { ...daybook(), [day]: entry });
+
+/** The nickname from the last hunt, to save typing it again. */
+export const nickname = () => read<string>(`yonder ${as} nickname`) ?? "";
+export const keepNickname = (name: string) => write(`yonder ${as} nickname`, name);
+
+/** The guest's key, to carry to another device. */
+export const carried = () => guest().secret();
+/** Uses a key from another device here. The one it replaces is kept, in case it was a mistake.
+ *  Its money is checked at the next claim. */
+export function adopt(secret: string): string {
+  const key = Keypair.fromSecret(secret), old = read<string>(`yonder ${as} key`);
+  if (old && old !== secret) write("yonder replaced keys", [...new Set([...(read<string[]>("yonder replaced keys") ?? []), old])]);
+  write(`yonder ${as} key`, secret);
+  return key.publicKey();
+}

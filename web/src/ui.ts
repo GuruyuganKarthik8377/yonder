@@ -17,17 +17,24 @@ export function h<K extends keyof HTMLElementTagNameMap = "div">(what: K | `${K}
   return el;
 }
 
+/** After this long without an answer, say why nothing seems to happen. */
+export const PATIENCE = 9000;
+export const SLOW = "Stellar is slow right now. This is still going, so keep the page open.";
+
 /** Runs a button's work once at a time, showing what is happening. */
 export async function busy(button: HTMLButtonElement, doing: string, work: (say: (doing: string) => void) => Promise<void>, failed: (why: unknown) => void) {
   const label = button.textContent!;
   button.disabled = true;
   button.classList.add("busy");
   button.textContent = doing;
+  const slow = h("p.slow", { role: "status" }, SLOW), timer = setTimeout(() => (button.closest(".row") ?? button).after(slow), PATIENCE);
   try {
     await work((s) => (button.textContent = s));
   } catch (e) {
     failed(e);
   } finally {
+    clearTimeout(timer);
+    slow.remove();
     button.disabled = false;
     button.classList.remove("busy");
     button.textContent = label;

@@ -129,6 +129,18 @@ export class Stellar implements Chain {
     });
   }
 
+  /** The account a call is sent from. The test network is wiped now and then, and
+   *  an account it has forgotten is made and filled again. */
+  async #payer(address: string): Promise<Account> {
+    try {
+      return await this.#server.getAccount(address);
+    } catch (e) {
+      if (!/account not found/i.test((e as Error).message)) throw e;
+      await this.fund(address);
+      return this.#server.getAccount(address);
+    }
+  }
+
   async createHunt(organiser: Keypair, r: Rules) {
     const rules = struct({
       title: text(r.title), clue: text(r.clue), lock: bytes(r.lock), token: who(Asset.native().contractId(this.#net.passphrase)),
@@ -151,6 +163,7 @@ export class Stellar implements Chain {
 
   async relight(payer: Keypair, star: Place): Promise<Receipt> {
     const start = performance.now();
+    await this.#payer(payer.publicKey());
     const tx = await relight(this.#server, this.#net.passphrase, payer.publicKey(), this.contract, star);
     tx.sign(payer);
     const { hash } = await this.#server.sendTransaction(tx);
@@ -189,7 +202,7 @@ export class Stellar implements Chain {
   async #send(signer: Keypair, method: string, ...args: xdr.ScVal[]): Promise<Receipt & { value: unknown }> {
     const start = performance.now();
     for (let left = TRIES; ; left--) {
-      const draft = this.#build(await this.#server.getAccount(signer.publicKey()), method, ...args);
+      const draft = this.#build(await this.#payer(signer.publicKey()), method, ...args);
       const ready = await this.#prepare(draft);
       ready.sign(signer);
       const sent = await this.#server.sendTransaction(ready);

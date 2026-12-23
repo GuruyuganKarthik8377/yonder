@@ -9,6 +9,7 @@ import { plain, Refusal, spot } from "./chain.ts";
 import { XLM } from "./config.ts";
 import type { Helm } from "./helm.ts";
 import { finders, results } from "./crew.ts";
+import { stayAwake } from "./device.ts";
 import { follow, pageUrl, patch } from "./live.ts";
 import { keepSecret, organiser, secretOf } from "./session.ts";
 import { busy, clockText, h, now, nth, plural, xlm } from "./ui.ts";
@@ -133,6 +134,7 @@ export async function run(root: HTMLElement, helm: Helm, id: number) {
     await feed.look();
   }, fail).then(draw);
 
+  stayAwake();
   helm.leaveTitle();
   const panel = h("section.panel.panel--run", {},
     h("h1", {}, live.hunt.title), h("p", {}, clock),

@@ -1,6 +1,7 @@
 // Three.js stage: galaxy of real stars, warp, and the star system with chain-accurate orbits.
 import * as THREE from "three";
 import { Beacon } from "./beacon.ts";
+import { Meteors } from "./meteors.ts";
 import { lens, M, Pilot, type Rock, showStation, WORLD } from "./ship.ts";
 import { rockGeo, rockMat } from "./strike.ts";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -173,15 +174,9 @@ const twinkleVert = /* glsl */ `
     vC = color * (0.7 + 0.3 * sin(uTime * (0.6 + fract(ph) * 1.8) + ph));
     gl_PointSize = 2.0 * uPix; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const twinkleFrag = /* glsl */ `varying vec3 vC; void main(){ gl_FragColor = vec4(vC, 1.0); }`;
-// a meteor: bright head at u = 1, tail fading back, soft across its width
-const meteorFrag = /* glsl */ `
-  uniform float uA; varying vec2 vUv;
-  void main(){ float a = pow(max(vUv.x, 0.0), 2.5) * (1.0 - smoothstep(0.0, 1.0, abs(vUv.y - 0.5) * 2.0)) * uA;
-    gl_FragColor = vec4(vec3(0.85, 0.95, 1.0) * a, a); }`;
-
 const MOON_R = 520;
 const LIMB = { far: 900, down: 39, top: 9 }; // the title's planet: how far, how many degrees down its centre is, and where that puts its edge
-const ORIGIN = new THREE.Vector3();
+const ORIGIN = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const DISC = 1050; // how far a million cells reaches over the painted disc
 const OVERLOOK = new THREE.Vector3(0, -95, 34); // where the camera rests over the stars around the target, looking along the disc to the core
 const FLY_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
@@ -223,6 +218,8 @@ export class Stage {
   sys: System | null = null;
   flash = 0; // extra glow for a moment: a winner on the big screen
   readonly beacon = new Beacon();
+  /** Stellar's transactions, as shooting stars: over the title, the galaxy and the sea of stars. */
+  readonly meteors = new Meteors();
   height = () => 0; // supplies the ledger, with a fraction
   onPick: (i: number) => void = () => {};
   onShot: (i: number, n: number) => void = () => {}; // the film of planet i, after a touchdown, is on its shot n (1 to 3)
@@ -258,7 +255,7 @@ export class Stage {
     this.buildDust();
     this.buildSky();
     this.buildHorizon();
-    this.scene.add(this.horizon, this.galaxy, this.marks, this.system, this.beacon.group);
+    this.scene.add(this.horizon, this.galaxy, this.marks, this.system, this.beacon.group, this.meteors.mesh);
     this.camera.position.set(0, 0, 60);
 
     this.resize();
@@ -558,11 +555,7 @@ export class Stage {
     field.setAttribute("position", new THREE.BufferAttribute(sky, 3));
     field.setAttribute("color", new THREE.BufferAttribute(tint, 3));
     const dust = new THREE.Points(field, new THREE.ShaderMaterial({ vertexShader: twinkleVert, fragmentShader: twinkleFrag, uniforms: { uTime: t, uPix: this.pix } }));
-    this.meteor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-      vertexShader: uvVert, fragmentShader: meteorFrag, uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    this.meteor.visible = false;
-    this.horizon.add(dust, planet, moon, star, port, this.meteor);
+    this.horizon.add(dust, planet, moon, star, port);
     this.hz = { planet, moon, star, light, glow: glowColor, sun, glare: glare.material, port, key, st };
     this.horizonPose(0);
   }
@@ -1174,11 +1167,9 @@ export class Stage {
     this.controls.target.add(this.tmp);
   }
 
-  // ---------- title life: the view leans toward the pointer, and now and then a meteor ----------
-  private meteor!: THREE.Mesh;
+  // ---------- title life: the view leans toward the pointer ----------
   private dawn = reducedMotion ? 1 : 0; // the title's sunrise, 0..1
   private ptr = new THREE.Vector2();
-  private shoot = { age: 0, life: 0, next: 2.5, from: new THREE.Vector3(), dir: new THREE.Vector3() };
   private liveHorizon(t: number, dt: number) {
     if (this.dawn < 1) {
       this.dawn = Math.min(1, this.dawn + Math.min(dt, 0.05) / 9);
@@ -1187,28 +1178,10 @@ export class Stage {
     this.hz.st.spin.rotation.z = t * 0.06;
     this.hz.st.run(t, dt);
     this.hz.st.strobes.forEach((s) => (s.visible = t % 1.6 < 0.12));
+    if (this.leanTo.x || this.leanTo.y) this.ptr.set(this.leanTo.x * 2, this.leanTo.y * 2);
     const h = this.horizon, k = 1 - Math.exp(-2.5 * dt); // the horizon group holds everything; turning it about the camera is a look
     h.rotation.y += (this.ptr.x * 0.03 - h.rotation.y) * k;
     h.rotation.x += (this.ptr.y * 0.02 + Math.sin(t * 0.13) * 0.006 - h.rotation.x) * k;
-    const m = this.meteor, sh = this.shoot;
-    if (!m.visible && (sh.next -= dt) <= 0) {
-      const az = (Math.random() - 0.5) * 1.4, el = 0.18 + Math.random() * 0.6, ang = -Math.PI / 2 + (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.5);
-      sh.from.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(4500);
-      m.position.copy(sh.from);
-      m.lookAt(0, 0, 0);
-      m.rotateZ(ang);
-      m.scale.set(380 + Math.random() * 320, 7, 1);
-      sh.dir.set(1, 0, 0).applyQuaternion(m.quaternion);
-      sh.age = 0;
-      sh.life = 0.6 + Math.random() * 0.5;
-      m.visible = true;
-    }
-    if (m.visible) {
-      sh.age += dt;
-      m.position.copy(sh.from).addScaledVector(sh.dir, sh.age * 2600);
-      (m.material as THREE.ShaderMaterial).uniforms.uA.value = Math.sin(Math.PI * Math.min(1, sh.age / sh.life));
-      if (sh.age >= sh.life) { m.visible = false; sh.next = 3 + Math.random() * 6; }
-    }
   }
 
   private tmp = new THREE.Vector3();
@@ -1217,9 +1190,29 @@ export class Stage {
   private pace = pacer(3);
   /** The device struggles, or has little memory: effects draw less. */
   lite = LOW_MEMORY;
+  /** Where a tilted phone would like to look from, -1 to 1 each way. */
+  leanTo = { x: 0, y: 0 };
+  private leaning = { x: 0, y: 0 };
+  private leant = new THREE.Quaternion();
+  /** Carries the camera round what it looks at. Like the drift, it is undone before the next frame. */
+  private lean(q: THREE.Quaternion) {
+    const { target } = this.controls;
+    this.camera.position.sub(target).applyQuaternion(q).add(target);
+    this.camera.quaternion.premultiply(q);
+  }
+  private applyLean(dt: number) {
+    const l = this.leaning, k = 1 - Math.exp(-6 * dt), on = this.controls.enabled && !this.flight && !this.piloting && !this.exploring;
+    for (const a of ["x", "y"] as const) l[a] += ((on ? this.leanTo[a] : 0) - l[a]) * k;
+    if (Math.abs(l.x) + Math.abs(l.y) < 0.002) return;
+    const side = this.tmp.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    this.leant.setFromAxisAngle(side, l.y * 0.22).premultiply(this.tmpQ.setFromAxisAngle(UP, -l.x * 0.5));
+    this.lean(this.leant);
+  }
   private frame() {
     this.camera.rotateX(-this.driftR); // undo last frame's scroll drift
     this.camera.translateZ(this.driftZ);
+    this.lean(this.leant.invert());
+    this.leant.identity();
     this.driftZ = this.driftR = 0;
     if (Math.abs(this.panelPx - this.panelTo) > 0.5 || Math.abs(this.panelV) > 0.05) {
       this.panelV += (this.panelTo - this.panelPx) * 0.0025 - this.panelV * 0.1;
@@ -1255,6 +1248,7 @@ export class Stage {
     if (this.marks.visible) this.placePilots();
     if (this.mode === "galaxy" && !this.flight && !reducedMotion) this.galaxy.rotation.z += 0.00005;
     if (this.mode === "horizon" && !reducedMotion) this.liveHorizon(t, dt);
+    this.meteors.update(t, this.camera, this.mode === "horizon" || this.mode === "sea" || this.mode === "galaxy", this.mode === "galaxy" ? -0.4 : 0.25);
     this.showSky();
     this.dust.rotation.y += reducedMotion ? 0 : 0.00003;
 
@@ -1277,14 +1271,15 @@ export class Stage {
       }
     }
     if (this.exploring && this.keys.size && !this.flight) this.flyKeys();
+    if (!this.piloting && this.controls.enabled) this.controls.update();
     this.beacon.group.visible = this.mode === "system";
     if (this.mode === "system") {
+      this.applyLean(Math.min(dt, 0.1));
       this.ships?.update(dt);
       this.placeGlare();
       this.beacon.update(t, dt, this.camera, pix, this.lite);
       this.placeLabels(); // after the ship has moved the camera, so tags don't trail a frame behind
     }
-    if (!this.piloting && this.controls.enabled) this.controls.update();
     if (this.drift || this.driftV) this.applyDrift();
     this.labelsEl.style.visibility = this.mode === "system" && this.layers.labels ? "visible" : "hidden";
     this.labelsEl.style.opacity = this.ships?.shot !== 3 && (this.ships?.cinematic || this.ships?.resting) || this.beacon.speaking ? "0" : ""; // a clean picture for the wide shot after docking

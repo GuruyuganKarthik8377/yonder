@@ -101,6 +101,9 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .opening__start-button[data-gone] { visibility: hidden; }
 .opening__status { position: absolute; z-index: 1; left: 0; right: 0; bottom: calc(4% + 58px); margin: 0; color: rgba(255, 232, 205, 0.6); font: 400 11px var(--para); letter-spacing: 0.4em; text-indent: 0.4em; text-transform: uppercase; text-align: center; text-shadow: var(--log-shadow); transition: opacity 0.4s; }
 .opening--ready .opening__status { opacity: 0; }
+.carry { display: block; width: min(210px, 60vw); margin: 14px 0; }
+.opening__sky { position: absolute; top: 86px; left: 24px; right: 24px; margin: 0; color: rgba(255, 236, 214, 0.72); font: 400 13px/1.4 var(--para); letter-spacing: 0.06em; text-align: center; text-shadow: 0 1px 8px #000; animation: arrive 1.6s 1s both; }
+@media (prefers-reduced-motion: reduce) { .opening__sky { display: none; } } /* nothing falls then */
 /* readouts in the lower corners, above the footer: where you are going, and what the chain says */
 .opening__live { position: absolute; left: 24px; right: 24px; bottom: 74px; margin: 0; display: grid; grid-template: 1fr auto / auto auto; justify-content: space-between; align-items: end; color: rgba(246, 240, 230, 0.95); font: 400 14px/1.4 var(--para); font-variant-numeric: tabular-nums; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); opacity: 0; transition: opacity 1.6s 4s; }
 .opening--ready .opening__live { opacity: 1; }

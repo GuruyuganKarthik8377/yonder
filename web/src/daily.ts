@@ -1,7 +1,8 @@
 // The Daily Star: one hidden star a day and six jumps to find it. Playing needs
 // no account and no network; only claiming a star from the route uses Stellar.
-import { fits, say, sentence } from "yonder-kit/clue";
+import { fits, REACH, say, sentence } from "yonder-kit/clue";
 import { agrees, DAILY, dayAt, endOf, JUMPS, reach, read, starOf, titleOf } from "yonder-kit/daily";
+import type { Reading } from "yonder-kit/daily";
 import type { System } from "yonder-kit/galaxy";
 import { tick as click } from "./audio.ts";
 import type { Receipt } from "./chain.ts";
@@ -11,8 +12,8 @@ import type { Entry } from "./daybook.ts";
 import type { Helm } from "./helm.ts";
 import { pageUrl, patch } from "./live.ts";
 import { ignite, listen } from "./moments.ts";
-import { account, daybook, keepDay } from "./session.ts";
-import { about, button, Certificate, link, Sheet, written } from "./sheet.ts";
+import { account, daybook, guest, hasGuest, keepDay } from "./session.ts";
+import { about, button, Certificate, colours, link, Sheet, written } from "./sheet.ts";
 import { card, wash } from "./show.ts";
 import { busy, clockText, h, now, plural } from "./ui.ts";
 
@@ -21,6 +22,8 @@ const FEW = 120;
 const HEAT: Record<number, string> = { 1: "It is hotter than this star.", 0: "It is the same colour as this star.", [-1]: "It is cooler than this star." };
 const WORLDS: Record<number, string> = { 1: "It has more worlds.", 0: "It has as many worlds.", [-1]: "It has fewer worlds." };
 const SIGNAL = ["Faint signal", "Clear signal", "Strong signal"];
+const WHERE = ["It is outside the circle.", "It is between the two circles.", "It is inside the circle."];
+const brief = (r: Reading) => [SIGNAL[r.signal], ["cooler", "the same colour", "hotter"][r.heat + 1], ["fewer worlds", "as many worlds", "more worlds"][r.worlds + 1]].join(", ").toLowerCase();
 
 export async function daily(root: HTMLElement, helm: Helm, day: number) {
   const { chain, galaxy, stage } = helm;
@@ -40,22 +43,43 @@ export async function daily(root: HTMLElement, helm: Helm, day: number) {
   const readings = () => route.map((s) => read(s, hidden));
   const left = () => stars.filter((s) => fits(s, told) && route.every((j) => agrees(s, j, read(j, hidden))));
   let aim: System | null = null, error = "", receipt: Receipt | null = null;
+  /** An earlier jump whose reading they are looking at again. */
+  let recall: number | null = null;
+  const newcomer = !Object.values(daybook()).some(finished);
+
+  /** How many others have claimed a star out of this day's sky. */
+  let crowd = 0;
+  void chain.news(Math.min(6, dayAt(now()) - day + 1)).then((claims) => {
+    const me = hasGuest() && guest().publicKey(), { centre } = sector;
+    crowd = new Set(claims.filter((c) => c.pilot !== me && Math.max(Math.abs(c.x - centre.x), Math.abs(c.y - centre.y)) <= REACH).map((c) => c.pilot)).size;
+    if (crowd && !sheet.inert && !sheet.querySelector(".busy")) draw();
+  }, () => {});
+  const others = () => crowd > 0 && h("p.note", {}, `${plural(crowd, "other explorer has", "other explorers have")} kept a star from this sky.`);
 
   // --- The sheet ---
 
   const pips = (all = true) => {
     const seen = readings();
-    return h("p.pips", { role: "img", ariaLabel: `${plural(route.length, "jump")} of ${JUMPS} used` }, ...Array.from({ length: all ? JUMPS : seen.length }, (_, i) => h("span", {}, seen[i] ? moon(seen[i]) : h("i"))));
+    return h("p.pips", { ariaLabel: `${plural(route.length, "jump")} of ${JUMPS} used` }, ...Array.from({ length: all ? JUMPS : seen.length }, (_, i) => seen[i] ? h("button", { ariaLabel: `Jump ${i + 1}: ${seen[i].found ? "found it" : brief(seen[i])}`, ariaPressed: String(recall === i), disabled: seen[i].found, onclick: () => (click(), (recall = recall === i ? null : i), draw()) }, moon(seen[i])) : h("span", {}, h("i"))));
   };
+
+  /** The reading of the jump they tapped, or else what the circles mean. */
+  function reminder() {
+    if (recall !== null && !readings()[recall].found) return h("p.small.recall", {}, `Jump ${recall + 1}, ${route[recall].name}: ${brief(readings()[recall])}.`);
+    return !helm.at && route.length > 0 && !finished(entry) && h("p.small.recall", {}, WHERE[readings().at(-1)!.signal], " Tap a moon to read that jump again.");
+  }
 
   /** Over the sea of stars: choosing where to jump. */
   function choosing() {
     const could = left(), s = aim;
     return [
       h("p.clue", {}, sentence(told, clue)),
-      !route.length && !s && h("p", {}, `One star is hidden out there today, the same one for everybody. You have ${JUMPS} jumps. Each star you reach tells you if the hidden one is hotter or cooler, has more worlds or fewer, and how near it is.`),
-      pips(),
+      !route.length && !s && h("p", {}, `One star is hidden, the same one for everybody today. Find it in ${JUMPS} jumps. Each star you reach says if it is hotter or cooler, has more worlds or fewer, and how near.`),
+      !route.length && !s && others(),
+      pips(), reminder(),
       s && about(s),
+      s && newcomer && !route.length && h("p.note", {}, "Looking is free. A star of a middling colour, near the middle of the lit ones, tells you the most."),
+      colours(galaxy, { possible: new Set(could.map((c) => c.star.cls)), chosen: s?.star.cls }),
       h("p.count", {}, h("strong", {}, `${could.length.toLocaleString("en-US")} ${could.length === 1 ? "star is" : "stars are"} still lit`), !s && "Tap one to look at it."),
       h("div.row", {}, s && button("Jump here", { onclick: () => void jump(s) }), link(s ? "Pick another for me" : "Pick one for me", () => choose(could[Math.floor(Math.random() * could.length)]))),
     ];
@@ -70,7 +94,7 @@ export async function daily(root: HTMLElement, helm: Helm, day: number) {
         h("li", {}, h("i", {}, moon(r)), `${SIGNAL[r.signal]}: ${far === Infinity ? `over ${near}` : near ? `${near} to ${far}` : `within ${far}`} light years.`),
         h("li", {}, h("i", {}, r.heat ? (r.heat > 0 ? "▲" : "▼") : "="), HEAT[r.heat]),
         h("li", {}, h("i", {}, r.worlds ? (r.worlds > 0 ? "▲" : "▼") : "="), WORLDS[r.worlds])),
-      pips(),
+      pips(), reminder(),
       h("div.row", {}, out ? button("Show me the hidden star", { onclick: () => void unveil() }) : button(`Back to the stars · ${rest.toLocaleString("en-US")} left`, { onclick: () => void back() })),
     ];
   }
@@ -81,9 +105,10 @@ export async function daily(root: HTMLElement, helm: Helm, day: number) {
     return [
       h("p.moment", {}, entry.found ? `Found in ${plural(route.length, "jump")}` : "It got away"),
       h("h2", {}, `The hidden star was ${hidden.name}.`),
-      pips(false),
+      pips(false), reminder(),
       ...keeping(),
       h("div.row", {}, share, !helm.at && link("Fly there", () => void visit(hidden)), helm.at && link("See your route", () => void back())),
+      others(),
       h("p.note", {}, played > 1 && `You have found ${found} of ${played} so far. `, day < today ? "A new star is out." : h("span", {}, "Next star in ", next, ".")),
       h("div.row", {},
         day < today && h("a", { href: "#/daily" }, "Play today’s star"),
@@ -159,7 +184,7 @@ export async function daily(root: HTMLElement, helm: Helm, day: number) {
     if (!seen || x < 20 || x > innerWidth - 20 || y < 100 || (x > left && x < right && y > top)) sea.fly(s, 130);
   }
   async function jump(s: System) {
-    aim = null;
+    aim = recall = null;
     route.push(s);
     const r = read(s, hidden);
     entry.jumps.push(spot(s));
@@ -206,11 +231,11 @@ export async function daily(root: HTMLElement, helm: Helm, day: number) {
     sheet.dataset.stage = over ? "won" : helm.at ? "heard" : "choosing";
     clock.textContent = over ? "" : route.length < JUMPS ? `Jump ${Math.min(route.length + (helm.at ? 0 : 1), JUMPS)} of ${JUMPS}` : "Last jump";
 
-    const could = left(), last = route.at(-1);
+    const could = left(), last = recall === null ? route.at(-1) : route[recall];
     if (over) sea.light([...route, hidden]);
     else sea.light(could, could.length > FEW);
     sea.join(route.slice(1).map((s, i) => [route[i], s]));
-    sea.ring(over || !last ? [] : reach(read(last, hidden).signal).filter((r) => r > 0 && r < Infinity).map((radius) => ({ at: last, radius })));
+    sea.ring((over && recall === null) || !last || last === hidden ? [] : reach(read(last, hidden).signal).filter((r) => r > 0 && r < Infinity).map((radius) => ({ at: last, radius })));
     sea.tag([
       ...route.filter((s) => s !== hidden).map((star, i) => ({ star, el: tag(over ? star.name : String(i + 1)) })),
       ...(over ? [{ star: hidden, el: tag(hidden.name, "me") }] : aim ? [{ star: aim, el: tag(aim.name, "aim") }] : []),

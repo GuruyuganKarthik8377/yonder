@@ -14,16 +14,19 @@ import { Clock } from "./clock.ts";
 import { CONTRACT, COORD_MAX, LEDGER_MS, NETWORK } from "./config.ts";
 import { cellOf, tidyName, type Cosmos, type Planet, type StarPoint, type System } from "./cosmos.ts";
 import { finished } from "./daybook.ts";
+import { askToTilt, tilt, tiltNeedsAsking } from "./device.ts";
 import { tank } from "./fuel.ts";
 import { Helm } from "./helm.ts";
 import { openChain, openGalaxy } from "./live.ts";
+import { pulse } from "./pulse.ts";
 import { floating } from "./floating.ts";
 import { ignite } from "./moments.ts";
 import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, OPENING, plain as spoken, type Line, planetLines, planetQuestion, QUESTIONS, SUPPLY_LINE, warpLine } from "./narration.ts";
 import { asTold, differences, rows, type Row } from "./proof.ts";
 import type { Stage } from "./scene.ts";
-import { account, daybook, guest, hasGuest } from "./session.ts";
+import { account, adopt, carried, daybook, guest, hasGuest } from "./session.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
+import { PATIENCE, SLOW } from "./ui.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 
 const short = (a: string) => (a.length > 12 ? `${a.slice(0, 5)}…${a.slice(-4)}` : a);
@@ -389,11 +392,11 @@ function systemData(): string {
   return `<p class="log__text log__flag">${flagLine()}</p>`;
 }
 
-let claimState: { pending?: string; error?: string } = {};
+let claimState: { pending?: string; slow?: boolean; error?: string } = {};
 let unread = ""; // why the last read of the chain failed
 function flagLine(): string {
   const s = sys!;
-  if (claimState.pending) return `<span class="pending">${esc(claimState.pending)}</span>`;
+  if (claimState.pending) return `<span class="pending">${esc(claimState.pending)}</span>${claimState.slow ? `<p class="slow" role="status">${SLOW}</p>` : ""}`;
   const err = claimState.error ? ` <span class="err">${esc(claimState.error)}</span>` : "";
   if (disco === undefined) return unread ? `<span class="err">${esc(unread)}</span> Exploring still works.` : `<span class="pending">Reading Stellar</span>`;
   if (disco) {
@@ -862,11 +865,13 @@ async function record(work: (c: Chain, say: (doing: string) => void) => Promise<
   const mine = (claimState = { pending: "Calling Stellar" } as typeof claimState);
   const say = (doing: string) => ((mine.pending = doing), rerenderSystem());
   say(mine.pending!);
+  const slow = setTimeout(() => ((mine.slow = true), rerenderSystem()), PATIENCE);
   try {
     await work(await chain(), say);
   } catch (e) {
     mine.error = friendly(e);
   }
+  clearTimeout(slow);
   mine.pending = undefined;
   void refreshDiscovery();
 }
@@ -936,9 +941,11 @@ function updateWallet() {
 async function walletClick() {
   const me = myAddress();
   if (!me) return openModal("No wallet needed", `<p>Everything here is free to explore. When you claim your first star, this browser makes you a guest account on Stellar's test network and fills it with free test money.</p>
-    <p class="note">The account's key stays in this browser. Test money has no value, so there is nothing to lose. Never keep real money in it.</p>`);
+    <p class="note">The account's key stays in this browser. Test money has no value, so there is nothing to lose. Never keep real money in it.</p>
+    <div class="log__actions"><button class="log__link" data-act="bring">Bring an account from another device</button></div>`);
   openModal("Your guest account", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p>
-    <p class="note">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>`);
+    <p class="note">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>
+    <div class="log__actions"><button class="log__link" data-act="carry">Use it on another device</button><button class="log__link" data-act="bring">Bring one here</button></div>`);
   const say = (html: string) => modal.open && document.getElementById("mine") && ($("mine").innerHTML = html);
   try {
     const p: Pilot = await (await chain()).pilot(me);
@@ -947,12 +954,41 @@ async function walletClick() {
     say(`<span class="err">${esc(friendly(e))}</span>`);
   }
 }
+/** The account is a key in this browser. A code carries it: nothing is sent anywhere. */
+async function carryModal() {
+  const code = carried(), link = `${location.origin}${location.pathname}#/carry/${code}`;
+  const { toDataURL } = await import("qrcode");
+  openModal("Use it on another device", `<p>Scan this with your other phone or computer. Both will then share the account and its stars.</p>
+    <img class="carry" src="${await toDataURL(link, { margin: 1, width: 420 })}" alt="A code holding your account's key">
+    <p class="note">Anyone who sees this code can use the account, so don't post a picture of it. It is also the only way back if this browser's data is ever cleared: keep it somewhere safe. Your Daily Star results stay on this device.</p>
+    <div class="log__actions"><button class="log__link" data-act="copykey">Copy the code instead</button></div>`);
+}
+/** Takes in an account, from a scanned code or a pasted one. */
+function bringModal(code = "") {
+  const mine = myAddress();
+  openModal("Bring an account here", `<form>${code ? `<p>Use the account from your other device in this browser?</p><input type="hidden" name="code" value="${esc(code)}">`
+    : `<label class="f"><span>The code from your other device</span><input class="f" name="code" required autocomplete="off" spellcheck="false"></label>`}
+    ${mine ? `<p class="note">It takes the place of ${esc(short(mine))}, the account in this browser now.</p>` : ""}
+    <p class="note">Only do this with your own code. Never paste a key that holds real money.</p><p class="form-err" id="bringErr"></p><div class="log__actions"><button class="contact-button">Use it here</button></div></form>`);
+  modal.querySelector("form")!.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const typed = String(new FormData(e.target as HTMLFormElement).get("code")).trim().split("/").at(-1)!;
+    try {
+      adopt(typed);
+    } catch {
+      return void ($("bringErr").textContent = "That is not a Yonder account code. It starts with S and has 56 letters and numbers.");
+    }
+    updateWallet();
+    void walletClick();
+  });
+}
 function howModal() {
   openModal("How to play", `<p><b>Explore.</b> Scroll or press the down arrow to travel. At a star, fly the lander, visit its planets, or claim it: the first to claim a star is its discoverer for good.</p>
     <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once.</p>
     <p><b>Come back.</b> Every day one star is hidden for the whole world to find, in six jumps. <a class="log__link" href="#/daily">Play the Daily Star</a></p>
+    <p><b>Look up.</b> Every shooting star is a real transaction on Stellar, seconds old. A long golden one is somebody claiming a star in Yonder.</p>
     <p class="note">It all runs on ${NETWORK.name}, where money is free and has no value.</p>
-    <div class="log__actions"><a class="contact-button" href="#/organise">Host a star hunt</a><button class="log__link" data-act="joinhunt">Join a hunt</button></div>`);
+    <div class="log__actions"><a class="contact-button" href="#/organise">Host a star hunt</a><button class="log__link" data-act="joinhunt">Join a hunt</button>${tiltNeedsAsking() ? `<button class="log__link" data-act="tilt">Tilt to look around</button>` : ""}</div>`);
 }
 function joinModal() {
   openModal("Join a hunt", `<form><label class="f"><span>Hunt number</span><input class="f" name="id" inputmode="numeric" pattern="[0-9]{1,9}" required autocomplete="off"></label>
@@ -1073,6 +1109,10 @@ function onAct(act: string, at?: string, el?: HTMLElement) {
   if (act === "claim") return void claim();
   if (act === "relight") return void relight();
   if (act === "joinhunt") return joinModal();
+  if (act === "carry") return void carryModal();
+  if (act === "bring") return bringModal();
+  if (act === "copykey") return void navigator.clipboard.writeText(carried()).then(() => (el!.textContent = "Copied"), () => (el!.textContent = "This browser would not copy it"));
+  if (act === "tilt") return void askToTilt(stage).then((yes) => (el!.textContent = yes ? "Tilting is on" : "Your phone said no"));
   if (act === "certificate") return certificateModal(sys!);
   if (act === "savecert") return saveCertificate(at!, el!);
   if (act === "copycert") return copyLink(`cert=${at}`, el!);
@@ -1209,7 +1249,8 @@ async function hunt(page: string, id: number) {
   document.body.classList.add("hunting", `hunting--${page}`);
   if (page === "play" && localStorage.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
   const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily) };
-  const root = $("hunt");
+  const root = $("hunt"), status = $("status"), slow = setTimeout(() => (status.textContent = "Stellar is slow. Still trying"), PATIENCE);
+  status.textContent = page === "daily" ? "Hiding today's star" : "Finding the hunt";
   try {
     const [show, c] = await Promise.all([pages[page as keyof typeof pages](), openChain(cosmos)]);
     if (c.rehearsal) document.body.classList.add("rehearsing");
@@ -1219,14 +1260,18 @@ async function hunt(page: string, id: number) {
     root.innerHTML = `<div class="sheet"><p class="err" role="alert">${esc(friendly(e))}</p><div class="row"><button class="contact-button" id="again">Try again</button><button class="log__link" id="leave">Yonder</button></div></div>`;
     $("again").onclick = () => location.reload();
     $("leave").onclick = home;
+  } finally {
+    clearTimeout(slow);
   }
 }
 
 async function boot() {
+  const brought = location.hash.match(/^#\/carry\/(S[A-Z2-7]{55})$/)?.[1];
+  if (brought) history.replaceState(null, "", location.pathname + location.search); // a key has no business in the address bar
   const route = location.hash.match(HUNT);
   if (route) document.body.classList.add("hunting");
   // between the journey and a hunt, or from one hunt to another, start afresh: only links within the journey open in place
-  addEventListener("hashchange", () => (route || HUNT.test(location.hash) ? location.reload() : linked()));
+  addEventListener("hashchange", () => (route || HUNT.test(location.hash) || location.hash.startsWith("#/carry/") ? location.reload() : linked()));
   bindCursor();
   void document.fonts.load("500 16px Jost"); // painted on the cockpit's panels, which can't wait for it
   setSound(!isMuted(), false);
@@ -1247,7 +1292,13 @@ async function boot() {
   target = targetFromHash() ?? cosmos.systemAt(...HOME_STAR)!;
   stage.showHorizon(target.star.color);
   bind();
+  tilt(stage);
   tickSim();
+  // A room full of phones shares one address, and Stellar limits questions by address: there, only the big screen asks.
+  if (!route || route[1] === "daily" || route[1] === "screen") pulse(NETWORK, CONTRACT, (b, sec) => {
+    stage.meteors.fall(b.transactions, b.claims, sec);
+    $("skyNote").hidden = false;
+  });
   const today = dayAt(clock.unix());
   if (route) return hunt(route[1], route[1] === "daily" ? Math.min(Number(route[2]) || today, today) : Number(route[2]));
 
@@ -1263,6 +1314,7 @@ async function boot() {
   $("beginBtn").removeAttribute("data-gone");
   $("beginBtn").focus({ preventScroll: true });
   linked();
+  if (brought) bringModal(brought);
   setTimeout(readTitle, 1600); // as the letters settle
 }
 

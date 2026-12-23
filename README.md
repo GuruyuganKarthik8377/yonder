@@ -43,6 +43,9 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
   - **Explore.** Fly from a sunrise to a star, visit its planets, dock a lander at a ring station.
     Claim the star and the contract's certificate appears on the spot. *Ask the chain* has the
     contract work out the same star, and compares every value with the browser's.
+  - **Stellar's own sky.** Every shooting star is a real transaction on Stellar, seconds after it
+    was made. A long golden one is somebody claiming a star in Yonder. The page asks how many each
+    new ledger held, and spreads them over the seconds until it asks again.
   - **Hunt**, on a phone. Join with a nickname, claim a home star, then match the clue until only
     the stars that fit are lit. Fly from one to the next and search until one opens.
   - **The Daily Star.** One hidden star a day, the same for everybody, and six jumps to find it.
@@ -156,6 +159,13 @@ Nearly all of a transaction's cost is rent for storing its records, paid up fron
 than its target. That day a join cost 80 test XLM, a claim 77 and opening a hunt 140, out of the
 10,000 a guest is given. On the public network a join or a claim should cost well under 1 XLM. That is
 worked out from the network's settings, not measured.
+
+## Your account
+
+A player needs no wallet. The first claim makes a guest account on the test network, whose key
+stays in the browser. *Use it on another device* shows the key as a code to scan. It travels in the
+part of a link that browsers never send to a server, and the page takes it out of the address bar
+as it opens. The code is the whole account, so this is for test money only.
 
 ## Upkeep
 

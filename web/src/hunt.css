@@ -74,8 +74,23 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 /* ---------- the Daily Star ---------- */
 .hunt .pips { display: flex; gap: 10px; font-size: 21px; line-height: 1; }
 .hunt .pips span { display: grid; place-items: center; width: 1.2em; height: 1.2em; }
+.hunt .pips button { width: 1.9em; height: 1.9em; margin: -0.35em; padding: 0; font-size: inherit; border-radius: 50%; }
+.hunt .pips button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--gold); }
 .hunt .pips i { width: 0.62em; height: 0.62em; border: 1px solid var(--soft); border-radius: 50%; }
 .hunt :is(.pips, .heard li:first-child i) { filter: brightness(1.5); }
+.hunt .colours { display: grid; gap: 2px; max-width: 25rem; }
+.hunt .colours > div { display: flex; justify-content: space-between; }
+.hunt .colours > p { display: flex; justify-content: space-between; }
+.hunt .colours b { color: var(--text); font-weight: 400; }
+.hunt .dot { position: relative; display: grid; place-items: center; width: 44px; height: 30px; padding: 0; }
+.hunt button.dot { height: 42px; }
+.hunt .dot::before { content: ""; width: 15px; height: 15px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 10px var(--dot); }
+.hunt .dot.out::before { background: none; box-shadow: inset 0 0 0 1px var(--dot); opacity: 0.3; }
+.hunt .dot.on::after { content: ""; position: absolute; width: 27px; height: 27px; border: 1.5px solid var(--gold); border-radius: 50%; }
+.hunt .match { display: grid; gap: 10px; }
+.hunt .slow, .slow { margin: 0; color: var(--gold); font-size: 14px; animation: rise 0.6s ease-out; }
+.hunt.lost .hunt__bar::after { content: "Stellar is not answering, still trying"; color: var(--accent); font-size: 13px; }
+.hunt .scan .fill { pointer-events: auto; font-size: clamp(0.8rem, 0.9vw, 1.1rem); }
 .hunt .heard { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .hunt .heard li { display: flex; gap: 12px; }
 .hunt .heard i { flex: none; width: 1.4em; color: var(--gold); font-style: normal; text-align: center; }
@@ -132,6 +147,7 @@ body.hunting--screen .vignette { z-index: 2; background: linear-gradient(90deg, 
 .hunt .scan .soon { color: var(--accent); }
 .hunt .scan .small { font-size: clamp(0.9rem, 1vw, 1.2rem); }
 .hunt .live { position: absolute; left: 2.6vw; bottom: 4vh; display: grid; gap: 1vh; }
+.hunt .live .sky { font-size: clamp(0.85rem, 1vw, 1.2rem); }
 .hunt .tally { color: var(--soft); font-size: clamp(1rem, 1.4vw, 1.7rem); }
 .hunt .news { padding: 0; list-style: none; font-size: clamp(1rem, 1.5vw, 1.8rem); }
 .hunt .news li { animation: rise 0.6s ease-out; }

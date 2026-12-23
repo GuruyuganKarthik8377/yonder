@@ -11,12 +11,12 @@ import { constellation, finders } from "./crew.ts";
 import type { Helm } from "./helm.ts";
 import { follow, patch } from "./live.ts";
 import { ignite } from "./moments.ts";
-import { guest, markFunded, ruledOut, ruleOut } from "./session.ts";
-import { about, button, Certificate, link, Sheet, written } from "./sheet.ts";
+import { stayAwake } from "./device.ts";
+import { guest, keepNickname, markFunded, nickname, ruledOut, ruleOut } from "./session.ts";
+import { about, button, Certificate, colours, link, Sheet, written } from "./sheet.ts";
 import { $, sleep, wash } from "./show.ts";
 import { busy, clockText, h, now, nth, plural, xlm } from "./ui.ts";
 
-const CLASS_NAMES = ["Blue giant", "Blue-white", "White", "Yellow-white", "Yellow dwarf", "Orange dwarf", "Red dwarf"];
 /** Lighting up more stars than this says nothing. */
 const MANY = 400;
 
@@ -32,6 +32,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
   const filter: Facts = {};
   let error = "", note = "", receipt: Receipt | null = null, landed = false, found = false, aboard = false;
 
+  stayAwake();
   helm.chart(sector);
   const { sea } = helm;
   sea.home();
@@ -49,7 +50,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
   // --- Coming aboard: on the title, over the sunrise ---
 
   function title() {
-    const { hunt } = live, title = $("opening"), name = h("input.f", { type: "text", maxLength: 20, placeholder: "Your nickname", ariaLabel: "Your nickname", autocomplete: "off", required: true });
+    const { hunt } = live, title = $("opening"), name = h("input.f", { type: "text", maxLength: 20, placeholder: "Your nickname", ariaLabel: "Your nickname", autocomplete: "off", required: true, value: nickname() });
     const go = h("button.contact-button.opening__start-button", {}, "Come aboard"), wrong = h("p.err", { role: "alert" });
     const enter = (e: Event) => {
       e.preventDefault();
@@ -63,6 +64,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
           if (e instanceof Refusal && e.code === 9) return null; // joined in another tab
           throw e;
         });
+        keepNickname(name.value.trim());
         await feed.look();
         await rise();
       }, (e) => (wrong.textContent = plain(e)));
@@ -166,34 +168,33 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
 
   function chips() {
     const box = h("div.chips");
+    const set = (fact: Fact, value: unknown) => {
+      if (value === undefined) delete filter[fact];
+      else (filter as any)[fact] = value;
+      receipt = null;
+      note = "";
+      click();
+      draw();
+      const left = fitting();
+      if (left.length && left.length <= MANY) sea.frame(left);
+      else sea.home();
+    };
     const cycle = (fact: Fact, label: (v: any) => string, values: any[]) => {
       const v = filter[fact];
       const el = h("select", {
         ariaLabel: label(undefined), className: v === undefined ? "" : "on",
-        onchange: () => {
-          const i = Number(el.value);
-          if (i < 0) delete filter[fact];
-          else (filter as any)[fact] = values[i];
-          receipt = null;
-          note = "";
-          click();
-          draw();
-          const left = fitting();
-          if (left.length && left.length <= MANY) sea.frame(left);
-          else sea.home();
-        },
+        onchange: () => set(fact, values[Number(el.value)]),
       }, h("option", { value: "-1" }, label(undefined)), ...values.map((x, i) => h("option", { value: String(i), selected: x === v }, label(x))));
       box.append(el);
     };
     const some = (one: string, any: string) => (n: number | undefined) => (n === undefined ? any : n === 0 ? `No ${one}s` : plural(n, one));
-    cycle("cls", (c) => (c === undefined ? "Star" : CLASS_NAMES[c]), [6, 5, 4, 3, 2, 1, 0]);
     cycle("worlds", some("world", "Worlds"), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     cycle("living", (n) => (n === undefined ? "Life" : n === 0 ? "No life" : `Life on ${n}`), [0, 1, 2, 3]);
     cycle("ringed", (n) => (n === undefined ? "Rings" : n === 0 ? "No rings" : `Rings on ${n}`), [0, 1, 2, 3, 4]);
     cycle("comet", (v) => (v === undefined ? "Comet" : v ? "A comet" : "No comet"), [true, false]);
     cycle("belt", (v) => (v === undefined ? "Belt" : v ? "Asteroid belt" : "No belt"), [true, false]);
     cycle("initial", (v) => (v === undefined ? "Name" : `Name: ${v}…`), [..."BCDGKLMNPQRSTVXYZ"]);
-    return box;
+    return h("div.match", {}, colours(galaxy, { chosen: filter.cls, pick: (c) => set("cls", c === filter.cls ? undefined : c) }), box);
   }
 
   function won() {
@@ -293,7 +294,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
     live = s;
     if (s.revealed) void verify(s.revealed);
     changed();
-  });
+  }, (lost) => root.classList.toggle("lost", lost));
   setInterval(() => {
     clock.textContent = over() ? "Finished" : clockText(live.hunt.endsAt - now());
     if (over() && sheet.hidden) void straightIn();

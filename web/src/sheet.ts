@@ -1,7 +1,7 @@
 // The sheet of words over the stars, shared by the hunt and the Daily Star: along
 // the bottom of a phone, or down the left of a wider screen.
 import { factsOf } from "yonder-kit/clue";
-import type { System } from "yonder-kit/galaxy";
+import type { Galaxy, System } from "yonder-kit/galaxy";
 import { tick as click } from "./audio.ts";
 import type { Chain, Receipt } from "./chain.ts";
 import { spot } from "./chain.ts";
@@ -83,4 +83,16 @@ export class Certificate {
     void this.#chain.certificate(s).then((src) => src && this.#el.prepend(floating(src, `Certificate of discovery for ${s.name}`, s.star.color)), () => (this.#shown = ""));
     return this.#el;
   }
+}
+
+const COLOURS = ["Blue giant", "Blue-white", "White", "Yellow-white", "Yellow dwarf", "Orange dwarf", "Red dwarf"];
+/** The colours of stars from hottest to coolest: to choose one, or only to show
+ *  which are still possible. */
+export function colours(galaxy: Galaxy, { possible, chosen, pick }: { possible?: Set<number>; chosen?: number; pick?: (cls: number) => void }) {
+  const dots = COLOURS.map((name, cls) => {
+    const out = possible && !possible.has(cls), color = galaxy.colors[cls];
+    const props = { title: name, ariaLabel: out ? `${name}, ruled out` : name, className: `dot${out ? " out" : ""}${chosen === cls ? " on" : ""}`, style: `--dot:${color}` };
+    return pick ? h("button", { ...props, ariaPressed: String(chosen === cls), onclick: () => pick(cls) }) : h("span", { ...props, role: "img" });
+  });
+  return h("div.colours", {}, h("div", {}, ...dots), h("p.small", {}, h("span", {}, "Hottest"), chosen !== undefined && h("b", {}, COLOURS[chosen]), h("span", {}, "Coolest")));
 }

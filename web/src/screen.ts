@@ -7,6 +7,7 @@ import { constellation, finders, results } from "./crew.ts";
 import { follow, pageUrl, patch } from "./live.ts";
 import { savePoster } from "./poster.ts";
 import { beaconSound, tick as click } from "./audio.ts";
+import { fullScreen, stayAwake } from "./device.ts";
 import { card, wash } from "./show.ts";
 import { clockText, h, now, nth, plural, xlm } from "./ui.ts";
 
@@ -23,8 +24,9 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
   const link = pageUrl(`play/${id}`);
   root.append(
     h("section.brief", {}, h("h1", {}, live.hunt.title), h("p.clue", {}, live.hunt.clue), help),
-    h("aside.scan", {}, clock, h("img.qr", { src: await QRCode.toDataURL(link, { margin: 1, width: 520 }), alt: "QR code to join" }), h("p", {}, "Scan to join"), h("p.small", {}, `Hunt number ${id}`)),
-    h("footer.live", {}, tally, news), end);
+    h("aside.scan", {}, clock, h("img.qr", { src: await QRCode.toDataURL(link, { margin: 1, width: 520 }), alt: "QR code to join" }), h("p", {}, "Scan to join"), h("p.small", {}, `Hunt number ${id}`), fullScreen()),
+    h("footer.live", {}, tally, news, h("p.small.sky", {}, "Each shooting star is a real transaction on Stellar")), end);
+  stayAwake();
   helm.chart(sector);
   const { sea } = helm;
   sea.drifting = true;
