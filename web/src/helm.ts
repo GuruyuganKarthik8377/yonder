@@ -35,8 +35,9 @@ export class Helm {
     $("opening").classList.add("opening--ready", "opening--gone");
   }
 
-  /** Jumps to a star. `loud`: with its name across the screen, and the star's own voice. */
-  async hop(s: System, loud = true) {
+  /** Jumps to a star. `loud`: with its name across the screen, and the star's own voice.
+   *  `there` is called under the flash, as the new star takes the old one's place. */
+  async hop(s: System, loud = true, there?: () => void) {
     const trip = ++this.#trip, far = !this.at;
     hush();
     card("", "");
@@ -48,6 +49,7 @@ export class Helm {
     if (trip !== this.#trip) return;
     this.at = s;
     this.stage.showSystem(s, true);
+    there?.();
     void wash("", 0, 900);
     if (loud) card(s.name, `${s.star.spectral} ${s.star.kind}`), shipThen(captainsLog(s).slice(0, 2));
     await Promise.race([this.stage.arrive(2.8), sleep(900)]);

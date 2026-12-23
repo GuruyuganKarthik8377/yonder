@@ -276,10 +276,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number) {
   async function visit(s: System) {
     note = error = "";
     receipt = null;
-    const going = helm.hop(s);
-    await sleep(700); // the sheet changes under the flash
-    draw();
-    await going;
+    await helm.hop(s, true, draw);
     draw();
   }
   async function back() {
