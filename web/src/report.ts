@@ -13,8 +13,7 @@ import { whole } from "./pieces.ts";
 import { savePoster } from "./poster.ts";
 import { copyLink, link, Sheet } from "./sheet.ts";
 import { wash } from "./show.ts";
-import { short } from "./sky.ts";
-import { clockText, dayText, h, nth, plural, spell, xlm } from "./ui.ts";
+import { clockText, dayText, h, nth, plural, short, spell, xlm } from "./ui.ts";
 
 export async function report(root: HTMLElement, helm: Helm, id: number) {
   const { chain, galaxy, stage } = helm;

@@ -7,6 +7,10 @@ import { Address, buildAuthorizationEntryPreimage, hash, Keypair, nativeToScVal,
 
 /** Ledgers a code lasts: about two minutes. */
 export const CODE_LIFE = 24;
+/** Signs what an account agrees to, given whole and as the hash to sign. A key
+ *  does it at once; a wallet asks its owner first. */
+export type Approve = (asked: xdr.HashIdPreimage, hash: Uint8Array) => Uint8Array | Promise<Uint8Array>;
+export const byKey = (key: Keypair): Approve => (_, hash) => key.sign(hash);
 /** An account, a number used once, the last ledger, and a signature. */
 const PARTS = [32, 8, 4, 64], SIZE = PARTS.reduce((a, b) => a + b);
 /** How a code looks when it is written out. */
@@ -34,14 +38,13 @@ function entryOf({ who, nonce, until, signature }: Code, contract: string, hunt:
     rootInvocation: permits(meetCall(contract, nativeToScVal(hunt, { type: "u32" }))),
   });
 }
-const payload = (code: Code, contract: string, hunt: number, passphrase: string) =>
-  hash(buildAuthorizationEntryPreimage(entryOf(code, contract, hunt), code.until, passphrase).toXDR());
+const agreed = (code: Code, contract: string, hunt: number, passphrase: string) => buildAuthorizationEntryPreimage(entryOf(code, contract, hunt), code.until, passphrase);
 
-/** Signs a code. `ledger` is the latest one. */
-export function invite(key: Keypair, contract: string, hunt: number, ledger: number, passphrase: string): string {
+/** Has `who` sign a code that is good until ledger `until`. */
+export async function invite(who: string, approve: Approve, contract: string, hunt: number, until: number, passphrase: string): Promise<string> {
   const nonce = new DataView(crypto.getRandomValues(new Uint8Array(8)).buffer).getBigInt64(0);
-  const code: Code = { who: key.publicKey(), nonce, until: ledger + CODE_LIFE, signature: new Uint8Array(64) };
-  code.signature = key.sign(payload(code, contract, hunt, passphrase));
+  const code: Code = { who, nonce, until, signature: new Uint8Array(64) }, asked = agreed(code, contract, hunt, passphrase);
+  code.signature = await approve(asked, hash(asked.toXDR()));
   const out = new Uint8Array(SIZE), view = new DataView(out.buffer);
   out.set(StrKey.decodeEd25519PublicKey(code.who));
   view.setBigInt64(32, nonce);
@@ -63,6 +66,6 @@ export const approval = (code: string, contract: string, hunt: number) => entryO
 /** Whether a code was really signed by the account it names, for this hunt. */
 export function genuine(code: string, contract: string, hunt: number, passphrase: string): boolean {
   const c = read(code);
-  return Keypair.fromPublicKey(c.who).verify(payload(c, contract, hunt, passphrase), c.signature);
+  return Keypair.fromPublicKey(c.who).verify(hash(agreed(c, contract, hunt, passphrase).toXDR()), c.signature);
 }
 export const lastLedger = (code: string) => read(code).until;

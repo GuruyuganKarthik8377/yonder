@@ -7,6 +7,7 @@ and styling) is by Harihara Srinivas T, first made for the Gno.land version of Y
 |---|---|---|
 | three.js | MIT | https://github.com/mrdoob/three.js |
 | Stellar SDKs (`soroban-sdk`, `@stellar/stellar-sdk`) | Apache-2.0 | https://github.com/stellar |
+| Varial's kit for websites (`@stellar/varial-sdk`) | Apache-2.0 | https://github.com/stellar/freighter |
 | node-qrcode | MIT | https://github.com/soldair/node-qrcode |
 | jsQR, which reads the codes people show each other | Apache-2.0 | https://github.com/cozmo/jsQR |
 | Vite | MIT | https://github.com/vitejs/vite |

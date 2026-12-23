@@ -13,7 +13,7 @@ import type { Entry } from "./daybook.ts";
 import type { Helm } from "./helm.ts";
 import { pageUrl, patch } from "./live.ts";
 import { ignite, listen } from "./moments.ts";
-import { account, daybook, guest, hasGuest, keepDay } from "./session.ts";
+import { account, daybook, keepDay, myAddress } from "./session.ts";
 import { about, button, Certificate, colours, link, Sheet, written } from "./sheet.ts";
 import { card, wash } from "./show.ts";
 import { busy, clockText, h, plural } from "./ui.ts";
@@ -51,7 +51,7 @@ export async function daily(root: HTMLElement, helm: Helm, day: number) {
   /** How many others have claimed a star out of this day's sky. */
   let crowd = 0;
   void chain.news(Math.min(6, dayAt(now()) - day + 1)).then((claims) => {
-    const me = hasGuest() && guest().publicKey(), { centre } = sector;
+    const me = myAddress(), { centre } = sector;
     crowd = new Set(claims.filter((c) => c.pilot !== me && Math.max(Math.abs(c.x - centre.x), Math.abs(c.y - centre.y)) <= REACH).map((c) => c.pilot)).size;
     if (crowd && !sheet.inert && !sheet.querySelector(".busy")) draw();
   }, () => {});

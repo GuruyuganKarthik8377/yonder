@@ -1,8 +1,8 @@
 // The site's view of the chain. stellar.ts is the real thing; rehearsal.ts is a
 // stand-in with the same rules, for trying the screens without a network.
-import type { Keypair } from "@stellar/stellar-sdk";
 import type { Beacon } from "yonder-kit/beacon";
 import type { Told } from "./proof.ts";
+import type { Signer } from "./signer.ts";
 
 export interface Place {
   x: number;
@@ -121,24 +121,24 @@ export interface Chain {
   certificate(star: Place): Promise<string | null>;
   /** Makes an account and fills it with test money. */
   fund(address: string): Promise<void>;
-  createHunt(organiser: Keypair, rules: Rules): Promise<Receipt & { id: number }>;
-  join(player: Keypair, hunt: number, nickname: string): Promise<Receipt>;
-  claim(pilot: Keypair, star: Place): Promise<Receipt>;
+  createHunt(organiser: Signer, rules: Rules): Promise<Receipt & { id: number }>;
+  join(player: Signer, hunt: number, nickname: string): Promise<Receipt>;
+  claim(pilot: Signer, star: Place): Promise<Receipt>;
   /** Claims a player's home star in a hunt. Its certificate names the event. */
-  settle(player: Keypair, hunt: number, star: Place): Promise<Receipt>;
+  settle(player: Signer, hunt: number, star: Place): Promise<Receipt>;
   /** Dedicates a star to someone, once and for good. Only its discoverer can. */
-  dedicate(pilot: Keypair, star: Place, to: string): Promise<Receipt>;
+  dedicate(pilot: Signer, star: Place, to: string): Promise<Receipt>;
   /** Gives a star's record its full life on Stellar again. Anyone may. */
-  relight(payer: Keypair, star: Place): Promise<Receipt>;
+  relight(payer: Signer, star: Place): Promise<Receipt>;
   /** A code to show someone you meet: signed now, good for one meeting, and for
-   *  about two minutes. */
-  invite(player: Keypair, hunt: number): Promise<string>;
+   *  so many ledgers. */
+  invite(player: Signer, hunt: number, life?: number): Promise<string>;
   /** Joins your home star to that of whoever showed you a code. */
-  meet(player: Keypair, hunt: number, code: string): Promise<Receipt>;
-  solve(player: Keypair, hunt: number, signature: Uint8Array): Promise<Receipt & { place: number }>;
-  hint(organiser: Keypair, hunt: number, text: string): Promise<Receipt>;
-  reveal(organiser: Keypair, hunt: number, star: Place): Promise<Receipt>;
-  refund(caller: Keypair, hunt: number): Promise<Receipt>;
+  meet(player: Signer, hunt: number, code: string): Promise<Receipt>;
+  solve(player: Signer, hunt: number, signature: Uint8Array): Promise<Receipt & { place: number }>;
+  hint(organiser: Signer, hunt: number, text: string): Promise<Receipt>;
+  reveal(organiser: Signer, hunt: number, star: Place): Promise<Receipt>;
+  refund(caller: Signer, hunt: number): Promise<Receipt>;
   /** A page about a transaction, or "" in a rehearsal. */
   link(receipt: Receipt): string;
   /** A page about an account or the contract, or "" in a rehearsal. */

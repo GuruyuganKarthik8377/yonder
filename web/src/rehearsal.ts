@@ -3,10 +3,11 @@
 // Only the development server offers it.
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { answer } from "yonder-kit/hunt";
-import { genuine, invite, inviter, lastLedger } from "yonder-kit/meet";
+import { CODE_LIFE, genuine, invite, inviter, lastLedger } from "yonder-kit/meet";
 import { OLD_CODE, Refusal, spot, USED_CODE } from "./chain.ts";
 import { LEDGER_MS, NETWORK } from "./config.ts";
 import type { Chain, Discovery, Gathering, Hunter, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import type { Signer } from "./signer.ts";
 
 interface Saved {
   hunts: (Omit<Snapshot, "hunt"> & { hunt: Omit<Snapshot["hunt"], "lock" | "prize"> & { lock: number[]; prize: string } })[];
@@ -83,7 +84,7 @@ export class Rehearsal implements Chain {
   fund = async () => new Promise<void>((r) => setTimeout(r, this.#delay));
   link = () => "";
 
-  async createHunt(organiser: Keypair, r: Rules) {
+  async createHunt(organiser: Signer, r: Rules) {
     const { value, ...receipt } = await this.#change((s, now) => {
       if (r.endsAt <= now || r.endsAt - now > 30 * 86400) throw new Refusal(6);
       if (!r.title || r.title.length > 60 || !r.clue || r.clue.length > 280) throw new Refusal(5);
@@ -98,7 +99,7 @@ export class Rehearsal implements Chain {
     return { ...receipt, id: value };
   }
 
-  join = (player: Keypair, id: number, nickname: string) => this.#change((s, now) => {
+  join = (player: Signer, id: number, nickname: string) => this.#change((s, now) => {
     const h = open(s, id, now), address = player.publicKey();
     if (h.crew.some((p) => p.address === address)) throw new Refusal(9);
     if (!/^[A-Za-z0-9 _-]{1,20}$/.test(nickname) || !/[A-Za-z0-9]/.test(nickname)) throw new Refusal(5);
@@ -107,8 +108,8 @@ export class Rehearsal implements Chain {
     h.hunt.players++;
   });
 
-  claim = (pilot: Keypair, star: Place) => this.#change((s) => this.#claim(s, pilot, star));
-  #claim(s: Saved, pilot: Keypair, star: Place) {
+  claim = (pilot: Signer, star: Place) => this.#change((s) => this.#claim(s, pilot, star));
+  #claim(s: Saved, pilot: Signer, star: Place) {
     if (s.claims[spot(star)]) throw new Refusal(2);
     if (!this.#exists(star.x, star.y)) throw new Refusal(1);
     const address = pilot.publicKey();
@@ -116,7 +117,7 @@ export class Rehearsal implements Chain {
     s.pilots[address] = { stars: (s.pilots[address]?.stars ?? 0) + 1, home: { x: star.x, y: star.y } };
   }
 
-  settle = (player: Keypair, id: number, star: Place) => this.#change((s, now) => {
+  settle = (player: Signer, id: number, star: Place) => this.#change((s, now) => {
     const h = open(s, id, now), me = h.crew.find((p) => p.address === player.publicKey());
     if (!me) throw new Refusal(10);
     if (me.home) throw new Refusal(21);
@@ -127,8 +128,8 @@ export class Rehearsal implements Chain {
   });
 
   #ledger = () => Math.floor(Date.now() / LEDGER_MS);
-  invite = async (player: Keypair, id: number) => invite(player, this.contract, id, this.#ledger(), NETWORK.passphrase);
-  meet = (player: Keypair, id: number, code: string) => this.#change((s, now) => {
+  invite = (player: Signer, id: number, life = CODE_LIFE) => invite(player.publicKey(), player.approve, this.contract, id, this.#ledger() + life, NETWORK.passphrase);
+  meet = (player: Signer, id: number, code: string) => this.#change((s, now) => {
     const [a, b] = [inviter(code), player.publicKey()];
     if (a === b) throw new Refusal(24);
     if (!genuine(code, this.contract, id, NETWORK.passphrase) || this.#ledger() > lastLedger(code)) throw new Refusal(0, OLD_CODE);
@@ -142,14 +143,14 @@ export class Rehearsal implements Chain {
     s.codes = [...(s.codes ?? []), code];
   });
 
-  dedicate = (pilot: Keypair, star: Place, to: string) => this.#change((s) => {
+  dedicate = (pilot: Signer, star: Place, to: string) => this.#change((s) => {
     const at = spot(star);
     if (s.claims[at] !== pilot.publicKey()) throw new Refusal(19);
     if (s.dedications?.[at]) throw new Refusal(20);
     s.dedications = { ...s.dedications, [at]: to };
   });
 
-  async solve(player: Keypair, id: number, signature: Uint8Array) {
+  async solve(player: Signer, id: number, signature: Uint8Array) {
     const { value, ...receipt } = await this.#change((s, now) => {
       const h = open(s, id, now), me = h.crew.find((p) => p.address === player.publicKey());
       if (!me) throw new Refusal(10);
@@ -163,18 +164,18 @@ export class Rehearsal implements Chain {
     return { ...receipt, place: value };
   }
 
-  hint = (organiser: Keypair, id: number, text: string) => this.#change((s, now) => {
+  hint = (organiser: Signer, id: number, text: string) => this.#change((s, now) => {
     const h = mine(open(s, id, now), organiser);
     if (!text || text.length > 140) throw new Refusal(5);
     if (h.hints.length >= 10) throw new Refusal(17);
     h.hints.push({ at: now, text });
   });
 
-  reveal = (organiser: Keypair, id: number, star: Place) => this.#change((s, now) => {
+  reveal = (organiser: Signer, id: number, star: Place) => this.#change((s, now) => {
     mine(over(s, id, now), organiser).revealed = { x: star.x, y: star.y };
   });
 
-  refund = (_: Keypair, id: number) => this.#change((s, now) => {
+  refund = (_: Signer, id: number) => this.#change((s, now) => {
     const h = over(s, id, now);
     if (h.hunt.refunded) throw new Refusal(13);
     h.hunt.refunded = true;
@@ -193,7 +194,7 @@ function over(s: Saved, id: number, now: number) {
   if (now < find(s, id).hunt.endsAt) throw new Refusal(8);
   return find(s, id);
 }
-function mine(h: Saved["hunts"][number], organiser: Keypair) {
+function mine(h: Saved["hunts"][number], organiser: Signer) {
   if (h.hunt.organiser !== organiser.publicKey()) throw new Refusal(0, "Only the organiser can do this.");
   return h;
 }

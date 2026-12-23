@@ -31,6 +31,7 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 .aboard { display: grid; justify-items: center; gap: 14px; width: min(24rem, 100vw - 48px); margin-inline: auto; pointer-events: auto; }
 .aboard input.f { text-align: center; font-size: 22px; }
 .aboard small { color: rgba(243, 238, 230, 0.78); font: 400 13px/1.45 var(--para); text-shadow: 0 1px 8px #000; }
+.aboard__ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 24px; }
 .aboard .err { margin: 0; font: 400 15px/1.4 var(--para); }
 .aboard .err:empty { display: none; }
 .opening__subtitle b { display: block; color: #fffaf2; font-weight: 400; font-size: 1.25em; }
@@ -246,3 +247,5 @@ body:has(.hunt.unveiling) .vignette { opacity: 0; }
 .guesses .right::after { content: "✓"; float: right; }
 .guesses .wrong { opacity: 0.6; } .guesses .out { opacity: 0.35; }
 .hunt .told { animation: rise 0.6s ease-out; }
+.purse { display: grid; justify-items: start; gap: 8px; margin-bottom: 14px; }
+.purse strong { color: var(--gold); font-weight: 400; }

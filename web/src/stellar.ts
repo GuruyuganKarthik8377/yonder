@@ -1,15 +1,16 @@
 // The real chain: reads records straight from Stellar's ledger, and sends
 // transactions signed in this browser.
 import { Account, Address, Asset, BASE_FEE, Contract, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import type { Keypair, Transaction } from "@stellar/stellar-sdk";
+import type { Transaction } from "@stellar/stellar-sdk";
 import { beaconAt, claimKey, LEDGERS_PER_DAY, readBeacons, recordKey, relight } from "yonder-kit/beacon";
 import { certificateId, starOf } from "yonder-kit/galaxy";
-import { approval, invite, inviter, meetCall, permits } from "yonder-kit/meet";
+import { approval, CODE_LIFE, invite, inviter, meetCall, permits } from "yonder-kit/meet";
 import { OLD_CODE, Refusal, spot, USED_CODE } from "./chain.ts";
 import type { Chain, Claimed, Discovery, Gathering, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 import { now } from "./clock.ts";
 import type { NETWORK } from "./config.ts";
 import type { Told } from "./proof.ts";
+import type { Signer } from "./signer.ts";
 
 const { ScVal } = xdr;
 const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
@@ -36,8 +37,13 @@ const SPARE_BYTES = 4096;
 const SPARE_FEE = 200_000;
 /** How often to try again when others got in first, and for how long at most. */
 const TRIES = 5, LONGEST_MS = 100_000;
-/** Seconds a signed call stays good for. */
-const GOOD_FOR = 60;
+/** Seconds a signed call stays good for, and one that someone has to read and approve first. */
+const GOOD_FOR = 60, GOOD_FOR_READING = 300;
+/** What each call does, for a wallet's owner to read. */
+const DOES: Record<string, string> = {
+  create_hunt: "open your hunt and lock its prizes in", join: "join the hunt", claim: "claim this star", settle: "claim this star as your home", dedicate: "dedicate your star",
+  hint: "give the hint", reveal: "reveal the hidden star", refund: "take back the prizes nobody won", meet: "join your two stars", solve: "send your answer and collect your prize",
+};
 /** The longest wait for one answer, and for the faucet, which makes a transaction of its own. */
 const PATIENT_MS = 25_000, FAUCET_MS = 45_000;
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -58,7 +64,9 @@ export class Stellar implements Chain {
   /** Records by key, decoded, in the order asked; undefined where there is none. */
   async #records(keys: xdr.LedgerKey[]): Promise<any[]> {
     if (!keys.length) return [];
-    const { entries } = await this.#server.getLedgerEntries(...keys);
+    const ask = () => this.#server.getLedgerEntries(...keys);
+    // Its servers now and then fail to answer once. Asking again is free.
+    const { entries } = await ask().catch(() => pause(800).then(ask));
     const found = new Map(entries.map((e) => [e.key.toXDR("base64"), e.val]));
     return keys.map((k) => {
       const entry = found.get(k.toXDR("base64"));
@@ -183,7 +191,7 @@ export class Stellar implements Chain {
     }
   }
 
-  async createHunt(organiser: Keypair, r: Rules) {
+  async createHunt(organiser: Signer, r: Rules) {
     const rules = struct({
       title: text(r.title), clue: text(r.clue), lock: bytes(r.lock), token: who(Asset.native().contractId(this.#net.passphrase)),
       prize: nativeToScVal(r.prize, { type: "i128" }), places: u32(r.places), ends_at: nativeToScVal(BigInt(r.endsAt), { type: "u64" }), min_stars: u32(r.minStars), listed: ScVal.scvBool(r.listed),
@@ -195,13 +203,13 @@ export class Stellar implements Chain {
     return { ...receipt, id: value as number };
   }
 
-  join = (player: Keypair, hunt: number, nickname: string) => this.#send(player, "join", u32(hunt), who(player.publicKey()), text(nickname));
-  claim = (pilot: Keypair, star: Place) => this.#send(pilot, "claim", who(pilot.publicKey()), i32(star.x), i32(star.y));
-  settle = (player: Keypair, hunt: number, star: Place) => this.#send(player, "settle", u32(hunt), who(player.publicKey()), i32(star.x), i32(star.y));
-  dedicate = (pilot: Keypair, star: Place, to: string) => this.#send(pilot, "dedicate", who(pilot.publicKey()), i32(star.x), i32(star.y), text(to));
-  hint = (organiser: Keypair, hunt: number, hint: string) => this.#send(organiser, "hint", u32(hunt), text(hint));
-  reveal = (organiser: Keypair, hunt: number, star: Place) => this.#onceOver(() => this.#send(organiser, "reveal", u32(hunt), i32(star.x), i32(star.y)));
-  refund = (caller: Keypair, hunt: number) => this.#onceOver(() => this.#send(caller, "refund", u32(hunt)));
+  join = (player: Signer, hunt: number, nickname: string) => this.#send(player, "join", u32(hunt), who(player.publicKey()), text(nickname));
+  claim = (pilot: Signer, star: Place) => this.#send(pilot, "claim", who(pilot.publicKey()), i32(star.x), i32(star.y));
+  settle = (player: Signer, hunt: number, star: Place) => this.#send(player, "settle", u32(hunt), who(player.publicKey()), i32(star.x), i32(star.y));
+  dedicate = (pilot: Signer, star: Place, to: string) => this.#send(pilot, "dedicate", who(pilot.publicKey()), i32(star.x), i32(star.y), text(to));
+  hint = (organiser: Signer, hunt: number, hint: string) => this.#send(organiser, "hint", u32(hunt), text(hint));
+  reveal = (organiser: Signer, hunt: number, star: Place) => this.#onceOver(() => this.#send(organiser, "reveal", u32(hunt), i32(star.x), i32(star.y)));
+  refund = (caller: Signer, hunt: number) => this.#onceOver(() => this.#send(caller, "refund", u32(hunt)));
 
   /** The contract's clock moves only when a ledger closes. So for a few seconds
    *  after a hunt's time is up, the contract still says that it is running. */
@@ -216,37 +224,37 @@ export class Stellar implements Chain {
     }
   }
 
-  async invite(player: Keypair, hunt: number): Promise<string> {
+  async invite(player: Signer, hunt: number, life = CODE_LIFE): Promise<string> {
     const { sequence } = await this.#server.getLatestLedger();
-    return invite(player, this.contract, hunt, sequence, this.#net.passphrase);
+    return invite(player.publicKey(), player.approve, this.contract, hunt, sequence + life, this.#net.passphrase);
   }
 
   /** The code is the other person's signature. The sender's own comes with the transaction. */
-  async meet(player: Keypair, hunt: number, code: string): Promise<Receipt> {
+  async meet(player: Signer, hunt: number, code: string): Promise<Receipt> {
     const call = meetCall(this.contract, u32(hunt), who(inviter(code)), who(player.publicKey()));
     const own = new xdr.SorobanAuthorizationEntry({ credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation: permits(call) });
     const both = Operation.invokeHostFunction({ func: xdr.HostFunction.hostFunctionTypeInvokeContract(call), auth: [own, approval(code, this.contract, hunt)] });
     try {
-      return await this.#sendCall(player, both);
+      return await this.#sendCall(player, both, DOES.meet);
     } catch (e) {
       const why = String((e as Error)?.message ?? e);
       throw /Error\(Auth, ExistingValue\)/.test(why) ? new Refusal(0, USED_CODE) : /Error\(Auth,/.test(why) ? new Refusal(0, OLD_CODE) : e;
     }
   }
 
-  async solve(player: Keypair, hunt: number, signature: Uint8Array) {
+  async solve(player: Signer, hunt: number, signature: Uint8Array) {
     const { value, ...receipt } = await this.#send(player, "solve", u32(hunt), who(player.publicKey()), bytes(signature));
     return { ...receipt, place: value as number };
   }
 
-  async relight(payer: Keypair, star: Place): Promise<Receipt> {
-    const start = performance.now();
+  async relight(payer: Signer, star: Place): Promise<Receipt> {
+    const watch = new Stopwatch();
     await this.#payer(payer.publicKey());
     const tx = await relight(this.#server, this.#net.passphrase, payer.publicKey(), this.contract, star, now());
-    tx.sign(payer);
-    const done = await this.#deliver(tx);
+    const signed = await watch.pausedFor(payer.sign(tx, "relight this star's beacon"));
+    const done = await this.#deliver(signed);
     if (done?.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Refusal(0, "Stellar did not relight it. Please try again.");
-    return { hash: hashOf(tx), seconds: (performance.now() - start) / 1000, fee: charged(done) };
+    return { hash: hashOf(signed), seconds: watch.seconds(), fee: charged(done) };
   }
 
   about = (address: string) => `${this.#net.explorer}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
@@ -254,10 +262,10 @@ export class Stellar implements Chain {
 
   #call = (method: string, ...args: xdr.ScVal[]) => new Contract(this.contract).call(method, ...args);
 
-  #build(source: Account, call: xdr.Operation) {
+  #build(source: Account, call: xdr.Operation, goodFor = GOOD_FOR) {
     return new TransactionBuilder(source, { fee: String(Number(BASE_FEE) * 100), networkPassphrase: this.#net.passphrase })
       .addOperation(call)
-      .setTimebounds(0, Math.floor(now()) + GOOD_FOR)
+      .setTimebounds(0, Math.floor(now()) + goodFor)
       .build();
   }
 
@@ -279,9 +287,9 @@ export class Stellar implements Chain {
    *  counts once however often it is sent, so a connection that drops on the way
    *  is no failure: it is sent or asked about again. Null if Stellar let it go. */
   async #deliver(call: Transaction) {
-    const until = Number(call.timeBounds!.maxTime);
+    const until = Number(call.timeBounds!.maxTime), patience = Math.min(until, now() + GOOD_FOR) + 20;
     let there = false, dropped = false;
-    while (now() < until + 20) {
+    while (now() < patience) {
       try {
         if (!there) {
           const { status, errorResult } = await this.#server.sendTransaction(call);
@@ -303,21 +311,36 @@ export class Stellar implements Chain {
 
   /** Has a call done, and gives its answer. In a crowd, another call can change
    *  something between preparing and landing; then Stellar drops this one whole,
-   *  so it is safe to prepare it afresh and try again. */
-  async #sendCall(signer: Keypair, call: xdr.Operation): Promise<Receipt & { value: unknown }> {
-    const start = performance.now();
+   *  so it is safe to prepare it afresh and try again. A wallet's owner is not
+   *  asked twice for one tap: they hear of it, and can tap again. */
+  async #sendCall(signer: Signer, call: xdr.Operation, what: string): Promise<Receipt & { value: unknown }> {
+    const watch = new Stopwatch();
     for (let left = TRIES; ; left--) {
-      const draft = this.#build(await this.#payer(signer.publicKey()), call);
-      const ready = await this.#prepare(draft);
-      ready.sign(signer);
+      const draft = this.#build(await this.#payer(signer.publicKey()), call, signer.asks ? GOOD_FOR_READING : GOOD_FOR);
+      const ready = await watch.pausedFor(signer.sign(await this.#prepare(draft), what));
       const done = await this.#deliver(ready);
       if (done?.status === rpc.Api.GetTransactionStatus.SUCCESS)
-        return { hash: hashOf(ready), seconds: (performance.now() - start) / 1000, fee: charged(done), value: done.returnValue && scValToNative(done.returnValue) };
-      if (left <= 1 || performance.now() - start > LONGEST_MS) throw new Refusal(0, "Stellar is very busy. Please try again.");
+        return { hash: hashOf(ready), seconds: watch.seconds(), fee: charged(done), value: done.returnValue && scValToNative(done.returnValue) };
+      if (signer.asks) throw new Refusal(0, "Something changed on Stellar while your wallet was open, so nothing was done. Please try again.");
+      if (left <= 1 || watch.seconds() * 1000 > LONGEST_MS) throw new Refusal(0, "Stellar is very busy. Please try again.");
       await pause(500 + Math.random() * 2500);
     }
   }
-  #send = (signer: Keypair, method: string, ...args: xdr.ScVal[]) => this.#sendCall(signer, this.#call(method, ...args));
+  #send = (signer: Signer, method: string, ...args: xdr.ScVal[]) => this.#sendCall(signer, this.#call(method, ...args), DOES[method]);
+}
+
+/** Times Stellar, and not a person reading what their wallet asks. */
+class Stopwatch {
+  #start = performance.now();
+  seconds = () => (performance.now() - this.#start) / 1000;
+  async pausedFor<T>(work: Promise<T>): Promise<T> {
+    const from = performance.now();
+    try {
+      return await work;
+    } finally {
+      this.#start += performance.now() - from;
+    }
+  }
 }
 
 const hashOf = (call: Transaction) => Array.from(call.hash(), (b) => b.toString(16).padStart(2, "0")).join("");

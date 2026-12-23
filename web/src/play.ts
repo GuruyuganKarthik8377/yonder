@@ -8,7 +8,7 @@ import { tick as click } from "./audio.ts";
 import type { Hunter, Place, Receipt, Snapshot } from "./chain.ts";
 import { plain, Refusal, spot } from "./chain.ts";
 import { now } from "./clock.ts";
-import { caughtUp, drawing, finders, homes as homesOf } from "./crew.ts";
+import { andMet, caughtUp, drawing, finders, homes as homesOf } from "./crew.ts";
 import type { Helm } from "./helm.ts";
 import { follow } from "./follow.ts";
 import { patch } from "./live.ts";
@@ -18,12 +18,15 @@ import type { Meeting } from "./meet.ts";
 import { ignite } from "./moments.ts";
 import { brought, clockAt, hand, helpers, openings } from "./pieces.ts";
 import { inviter } from "yonder-kit/meet";
+import { connect } from "./connect.ts";
 import { stayAwake } from "./device.ts";
-import { guest, keepNickname, keepStep, markFunded, nickname, ruledOut, ruleOut, trail } from "./session.ts";
+import { account, guest, hasGuest, keepNickname, keepStep, nickname, player, ruledOut, ruleOut, trail } from "./session.ts";
 import { about, button, Certificate, colours, link, progress, Sheet, written } from "./sheet.ts";
 import { $, sleep, wash } from "./show.ts";
+import type { Signer } from "./signer.ts";
 import { store } from "./store.ts";
-import { busy, clockText, h, nth, plural, xlm } from "./ui.ts";
+import { busy, clockText, h, nth, plural, short, xlm } from "./ui.ts";
+import { canHaveWallet } from "./wallet.ts";
 import { MAX_NICKNAME, nicknamed, tidyNickname } from "./words.ts";
 
 /** Lighting up more stars than this says nothing. */
@@ -37,8 +40,11 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
   let live: Snapshot = first;
   const sector = await patch(galaxy, live.hunt.organiser, live.hunt.title), { stars } = sector;
   const at = new Map(stars.map((s) => [spot(s), s]));
-  const key = guest(), address = key.publicKey();
-  const gone = ruledOut(chain.contract, id);
+  /** Whoever is playing. A guest who is already in this hunt stays in it, even if a wallet was connected since. */
+  const here = (who: Signer) => first.crew.some((p) => p.address === who.publicKey());
+  let key = !here(player()) && hasGuest() && here(guest()) ? guest() : player(), address = key.publicKey();
+  let gone = ruledOut(key, chain.contract, id);
+  const playAs = (who: Signer) => ((key = who), (address = who.publicKey()), (gone = ruledOut(who, chain.contract, id)));
   const filter: Facts = {};
   let error = "", note = "", receipt: Receipt | null = null, landed = false, found = false, aboard = false;
 
@@ -66,8 +72,8 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
   // --- Coming aboard: on the title, over the sunrise ---
 
   function title() {
-    const { hunt } = live, title = $("opening"), name = h("input.f", { type: "text", maxLength: MAX_NICKNAME, placeholder: "Your nickname", ariaLabel: "Your nickname", autocomplete: "off", required: true, value: nickname() });
-    const go = h("button.contact-button.opening__start-button", {}, "Come aboard"), wrong = h("p.err", { role: "alert" });
+    const { hunt } = live, front = $("opening"), name = h("input.f", { type: "text", maxLength: MAX_NICKNAME, placeholder: "Your nickname", ariaLabel: "Your nickname", autocomplete: "off", required: true, value: nickname() });
+    const go = h("button.contact-button.opening__start-button", {}, key.asks || !canHaveWallet() ? "Come aboard" : "Play as a guest"), wrong = h("p.err", { role: "alert" });
     const enter = (e: Event) => {
       e.preventDefault();
       if (go.disabled) return;
@@ -75,28 +81,35 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
       wrong.textContent = nicknamed(called) ? "" : "Write your nickname in English letters or numbers.";
       if (wrong.textContent) return name.focus();
       name.value = called;
-      void busy(go, "Making your account", async (say) => {
-        await chain.fund(address);
-        markFunded(address);
+      void busy(go, "Calling Stellar", async (say) => {
+        await account(chain, say, key);
         say("Joining the hunt");
         receipt = await chain.join(key, id, called).catch((e) => {
           if (e instanceof Refusal && e.code === 9) return null; // joined in another tab
           throw e;
         });
-        if (receipt) keepStep(chain.contract, id, "join", receipt), know(live, { nickname: called, joinedAt: Math.floor(now()) });
+        if (receipt) keepStep(key, chain.contract, id, "join", receipt), know(live, { nickname: called, joinedAt: Math.floor(now()) });
         keepNickname(called);
         await feed.look();
         await rise();
       }, (e) => (wrong.textContent = plain(e)));
     };
-    title.querySelector(".opening__line")!.textContent = "A star hunt";
-    title.querySelector(".opening__subtitle")!.replaceChildren(h("b", {}, hunt.title), hunt.prize ? `Find the hidden star and win ${xlm(hunt.prize)} of test money.` : `The first ${plural(hunt.places, "finder")} win.`, pieces(hunt.clue) ? " Nobody gets the whole clue: meet people to swap pieces of it." : "");
-    title.querySelector(".opening__start")!.replaceWith(h("form.opening__start.aboard", { onsubmit: enter }, name, go, wrong,
-      h("small", {}, "No wallet needed: this makes you a Stellar account on the test network. Your nickname will be public, so don't use your full name."),
+    /** Goes on as someone else, who may already be aboard. */
+    const swap = (who: Signer) => {
+      playAs(who);
+      if (me()) void rise();
+      else keepNickname(tidyNickname(name.value)), title();
+    };
+    const other = key.asks ? h("button.log__link", { type: "button", onclick: () => swap(guest()) }, "Play as a guest instead")
+      : canHaveWallet() && h("button.log__link", { type: "button", onclick: () => void connect().then((chosen) => chosen && swap(player())) }, "Connect a wallet");
+    front.querySelector(".opening__line")!.textContent = "A star hunt";
+    front.querySelector(".opening__subtitle")!.replaceChildren(h("b", {}, hunt.title), hunt.prize ? `Find the hidden star and win ${xlm(hunt.prize)} of test money.` : `The first ${plural(hunt.places, "finder")} win.`, pieces(hunt.clue) ? " Nobody gets the whole clue: meet people to swap pieces of it." : "");
+    front.querySelector(".opening__start")!.replaceWith(h("form.opening__start.aboard", { onsubmit: enter }, name, h("div.aboard__ways", {}, go, other), wrong,
+      h("small", {}, key.asks ? `You are playing with your wallet, ${short(address)}. It will ask you to approve each step. ` : `No wallet needed: this makes you a Stellar account on the test network. `, "Your nickname will be public, so don't use your full name."),
       hunt.minStars > 0 && h("small", {}, `This hunt is for explorers who already hold ${plural(hunt.minStars, "certificate")}. `, h("a", { href: "#" }, "Claim a star")),
       host() && h("small", {}, `${host()!.nickname} wants to join your stars. Come aboard and claim one first.`),
       !store.lasts() && h("small", {}, "This browser is set to keep nothing, so leave this page open until the hunt is over.")));
-    title.classList.add("opening--ready");
+    front.classList.add("opening--ready");
   }
 
   /** From the title into the stars. */
@@ -122,7 +135,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
       onclick: () => void busy(claim, "Writing your name on it", async () => {
         error = "";
         receipt = await ignite(stage, () => chain.settle(key, id, s));
-        keepStep(chain.contract, id, "settle", receipt);
+        keepStep(key, chain.contract, id, "settle", receipt);
         know(live, { home: { x: s.x, y: s.y }, settledAt: Math.floor(now()) });
         landed = true;
         await Promise.all([feed.look(), page.clear(3.2)]);
@@ -197,8 +210,8 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
       chain, key, hunt: id, centre: sector.centre, live: () => live, me: () => me() as Hunter & { home: Place },
       called: (s) => at.get(spot(s))?.name ?? galaxy.systemAt(s.x, s.y)!.name,
       done: async (star, r) => {
-        keepStep(chain.contract, id, "meet", r);
-        know(live, { met: [...me()!.met, star] });
+        keepStep(key, chain.contract, id, "meet", r);
+        know(live, { met: andMet(me()!.met, star) });
         await feed.look();
       },
       clue: {
@@ -246,7 +259,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
     const [open] = await Promise.all([opens(terms, lock, s.x, s.y), sleep(500)]);
     if (!open) {
       gone.add(spot(s));
-      ruleOut(chain.contract, id, gone);
+      ruleOut(key, chain.contract, id, gone);
       note = `Nothing here. ${s.name} is ruled out.`;
       return;
     }
@@ -259,7 +272,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
       return prize ? { big: xlm(prize), small: rank } : { big: "Found it", small: rank };
     });
     receipt = solved;
-    keepStep(chain.contract, id, "solve", solved);
+    keepStep(key, chain.contract, id, "solve", solved);
     know(live, { place: solved.place, solvedAt: Math.floor(now()) });
     stage.sweep(8.5);
     await Promise.all([feed.look(), page.clear(8)]);
@@ -311,7 +324,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
   const learn = () => button("What did you just do?", {
     onclick: () => {
       const home = me()?.home, end = () => ((learning = null), draw());
-      learning = lesson(chain, live, address, home ? at.get(spot(home))!.name : null, !!me()?.met.length, trail(chain.contract, id), draw, end);
+      learning = lesson(chain, live, address, home ? at.get(spot(home))!.name : null, !!me()?.met.length, trail(key, chain.contract, id), key.asks, draw, end);
       draw();
       sheet.scrollTop = 0;
     },

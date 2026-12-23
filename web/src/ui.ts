@@ -17,9 +17,30 @@ export function h<K extends keyof HTMLElementTagNameMap = "div">(what: K | `${K}
   return el;
 }
 
+/** An open dialog sits in the browser's top layer, over any z-index: the cursor joins it there as a popover, put back on top each time. */
+export function raiseCursor() {
+  const c = document.getElementById("cursor")!;
+  if (!c.popover || !c.showPopover) return;
+  if (c.matches(":popover-open")) c.hidePopover();
+  c.showPopover();
+}
+
+/** GABCD…WXYZ */
+export const short = (address: string) => (address.length > 12 ? `${address.slice(0, 5)}…${address.slice(-4)}` : address);
+
 /** After this long without an answer, say why nothing seems to happen. */
 export const PATIENCE = 9000;
 export const SLOW = "Stellar is slow right now. This is still going, so keep the page open.";
+
+/** Set while a wallet waits for its owner: nothing is slow then. */
+export const patient = { with: 0 };
+/** Calls `tell` once something has taken too long, unless it is stopped first. */
+export function whenSlow(tell: () => void): () => void {
+  let timer = setTimeout(function look() {
+    patient.with ? (timer = setTimeout(look, PATIENCE)) : tell();
+  }, PATIENCE);
+  return () => clearTimeout(timer);
+}
 
 /** Runs a button's work once at a time, showing what is happening. The buttons
  *  beside it wait too: none of them makes sense halfway. */
@@ -29,13 +50,13 @@ export async function busy(button: HTMLButtonElement, doing: string, work: (say:
   for (const b of [button, ...beside]) b.disabled = true;
   button.classList.add("busy");
   button.textContent = doing;
-  const slow = h("p.slow", { role: "status" }, SLOW), timer = setTimeout(() => (button.closest(".row") ?? button).after(slow), PATIENCE);
+  const slow = h("p.slow", { role: "status" }, SLOW), stop = whenSlow(() => (button.closest(".row") ?? button).after(slow));
   try {
     await work((s) => (button.textContent = s));
   } catch (e) {
     failed(e);
   } finally {
-    clearTimeout(timer);
+    stop();
     slow.remove();
     for (const b of [button, ...beside]) b.disabled = false;
     button.classList.remove("busy");

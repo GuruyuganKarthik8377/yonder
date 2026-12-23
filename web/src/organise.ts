@@ -15,11 +15,14 @@ import { follow } from "./follow.ts";
 import { clockAt, openings } from "./pieces.ts";
 import { pageUrl, patch } from "./live.ts";
 import { saveSheet } from "./report.ts";
-import { keepOpened, keepSecret, openedHunts, organiser, secretOf } from "./session.ts";
+import { connect } from "./connect.ts";
+import { account, keepOpened, keepSecret, openedHunts, organiser, organiserOf, secretOf, useWallet } from "./session.ts";
+import { $ } from "./show.ts";
 import { store } from "./store.ts";
 import { MAX_TITLE, tidy, titled } from "./words.ts";
 import { copyLink, link as plainLink } from "./sheet.ts";
-import { busy, clockText, dayText, h, nth, plural, xlm } from "./ui.ts";
+import { busy, clockText, dayText, h, nth, plural, short, xlm } from "./ui.ts";
+import { canHaveWallet, WALLET } from "./wallet.ts";
 
 const FACT_NAMES: Record<Fact, string> = { cls: "Kind of star", worlds: "How many worlds", living: "Worlds with life", ringed: "Rings", comet: "Comet", belt: "Asteroid belt", initial: "First letter" };
 
@@ -47,7 +50,7 @@ export async function organise(root: HTMLElement, helm: Helm) {
   const { chain, galaxy } = helm;
   if (!store.lasts()) throw new Refusal(0, "This browser is set to keep nothing, so it could not run your hunt once it is open. Let this site keep data, or use another browser.");
   helm.leaveTitle();
-  const key = organiser(), address = key.publicKey();
+  let key = organiser(), address = key.publicKey();
   let stars: System[] = [], star: System, said = new Set<Fact>(), sky = Promise.resolve();
 
   const field = (label: string, input: HTMLElement, help = "") => h("label.f", {}, h("span", {}, label), input, help && h("small", {}, help));
@@ -115,7 +118,8 @@ export async function organise(root: HTMLElement, helm: Helm) {
       const centre = await patchFor(address, name);
       if (Math.abs(star.x - centre.x) > 150 || Math.abs(star.y - centre.y) > 150) await newSky();
       const hidden = star, facts = [...said], write = shared.checked ? share : clue;
-      await chain.fund(address);
+      if (key.asks) await account(chain, tell, key);
+      else await chain.fund(address);
       tell("Locking the prizes in");
       const endsAt = Math.floor(now()) + Number(minutes.value) * 60;
       const lock = await lockFor({ organiser: address, title: name, endsAt }, hidden.x, hidden.y);
@@ -128,6 +132,18 @@ export async function organise(root: HTMLElement, helm: Helm) {
     }, (why) => (error.textContent = plain(why))).finally(() => form.querySelectorAll("fieldset").forEach((f) => (f.disabled = false)));
   };
 
+  /** Whose money the prizes are. The patch of sky depends on it too. */
+  const purse = h("div.purse");
+  function pay() {
+    key = organiser();
+    address = key.publicKey();
+    const change = (label: string, onclick: () => void) => h("button.log__link", { type: "button", onclick }, label);
+    purse.replaceChildren(...(key.asks
+      ? [h("p", {}, "The prizes come from your wallet, ", h("strong", {}, short(address)), `. ${WALLET} will ask you to approve this, and each hint you give.`), change("Use a test account instead", () => (useWallet(null), pay(), void newSky()))]
+      : [h("p", {}, "The prizes come from a test account that this browser makes for you."), canHaveWallet() && change("Pay from your own wallet", () => void connect().then((chosen) => chosen && (pay(), void newSky())))].filter((p) => p !== false)));
+  }
+  pay();
+
   const mine = openedHunts(chain.contract).slice(-4).reverse();
   const form = h("form", { onsubmit: submit },
     h("fieldset", {}, h("legend", {}, "1 · Your event"), field("Its name", title, "It goes on every certificate earned there, with the date, and each name gets its own patch of the galaxy."),
@@ -136,11 +152,11 @@ export async function organise(root: HTMLElement, helm: Helm) {
     h("fieldset", {}, h("legend", {}, "3 · The clue"), words, meter, facts, h("small", {}, "Facts you leave out can be hints later."),
       h("label.fact", {}, shared, "Share the clue out, so people have to meet"),
       h("small", {}, "Each player gets one piece, and two people who meet see each other's. Best with five people or more. Nobody gets stuck: in the second half, the pieces open to everyone one by one.")),
-    h("fieldset", {}, h("legend", {}, "4 · The prizes"), h("div.grid", {},
+    h("fieldset", {}, h("legend", {}, "4 · The prizes"), purse, h("div.grid", {},
       field("Test XLM for each winner", prize), field("How many winners", places), field("Minutes", minutes),
       field("Certificates needed to join", holders, "0 lets everyone in."))),
     error, create,
-    h("small", {}, "Test network only: the money has no value. The key that runs this hunt stays in this browser, so keep using this computer."));
+    h("small", {}, "Test network only: the money has no value. What you need to run this hunt stays in this browser, so keep using this computer."));
   const panel = h("section.panel", {},
     h("h1", {}, "Hide a star"),
     h("p", {}, "Everyone in the room makes their first Stellar transactions, then races to find the star you hide. When two people meet, they can join their stars, and your event's constellation shows who met whom. Nobody needs a wallet."),
@@ -152,14 +168,24 @@ export async function organise(root: HTMLElement, helm: Helm) {
   await newSky();
 }
 
+/** Waits for the wallet that opened a hunt, which only it can run. */
+const reconnect = (root: HTMLElement, address: string) => new Promise<void>((again) => {
+  $("opening").classList.add("opening--ready", "opening--gone");
+  const card = h("div.sheet", {}, h("h2", {}, "Connect the wallet that opened this hunt"), h("p", {}, `It was opened by ${short(address)}, and only that account can give hints or end it.`),
+    h("div.row", {}, h("button.contact-button", { onclick: () => void connect().then((chosen) => chosen && (card.remove(), again())) }, "Connect a wallet")));
+  root.append(card);
+});
+
 /** The control room for a hunt this browser opened. */
 export async function run(root: HTMLElement, helm: Helm, id: number) {
   const { chain, galaxy } = helm;
   const first = await chain.snapshot(id);
   if (!first) throw new Refusal(3);
   let live: Snapshot = first;
-  const secret = secretOf(chain.contract, id), key = organiser();
-  if (!secret || live.hunt.organiser !== key.publicKey()) throw new Refusal(0, "This hunt was opened in another browser. Run it from there.");
+  const secret = secretOf(chain.contract, id);
+  if (!secret) throw new Refusal(0, "This hunt was opened in another browser. Run it from there.");
+  while (!organiserOf(live.hunt.organiser)) await reconnect(root, live.hunt.organiser);
+  const key = organiserOf(live.hunt.organiser)!;
   const { stars } = await patch(galaxy, live.hunt.organiser, live.hunt.title);
   const star = galaxy.systemAt(secret.star.x, secret.star.y)!;
   const split = pieces(live.hunt.clue), opens = openings(live.hunt, split?.length ?? 0);

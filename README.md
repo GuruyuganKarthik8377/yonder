@@ -4,7 +4,8 @@
 
 Yonder is the opening of a beginners' Stellar workshop, for the people who run them at colleges and
 clubs. A room full of newcomers needs to do something real before the talk begins, and setting up
-wallets can use up that time. Here nobody installs a wallet or buys anything.
+wallets can use up that time. Here nobody has to install a wallet or buy anything, and those who
+already have one can play with it.
 
 1. **The host hides a prize** at one star in a galaxy of 640 billion, and names the event.
 2. **Everyone scans a code** on the big screen, joins, and claims a star of their own. Their
@@ -35,7 +36,7 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
   - **Stars claimed at an event.** Each player settles one home star in a hunt, and the claim keeps
     the event's name and the date. The host cannot change them later.
   - **Meetings.** Two players in a hunt can join their home stars, and both have to sign. One signs
-    ahead of time, for one meeting in this hunt within two minutes. The other adds a signature and
+    ahead of time, for one meeting in this hunt within a few minutes. The other adds a signature and
     sends the transaction. [How that works](#how-two-people-meet).
   - **Certificates of discovery.** Every claim is also a non-fungible token
     ([SEP-50](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0050.md)) that
@@ -156,7 +157,7 @@ There is no server to introduce them, so the code on the first phone has to carr
 
 1. The first player's browser signs one permission: *meet someone, in this hunt, before this
    ledger*. The QR code holds it, in 108 bytes. It lasts about two minutes, and the page makes a new
-   one every minute.
+   one every minute. (With a wallet it lasts five, since its owner signs each one.)
 2. The second player's browser checks it, rebuilds Stellar's
    [authorization entry](https://developers.stellar.org/docs/build/guides/transactions/signing-soroban-invocations)
    around it, and sends one transaction signed by its own player.
@@ -245,12 +246,33 @@ than its target. That day a join cost 80 test XLM, a claim 77 and opening a hunt
 10,000 a guest is given. A day later a join cost 0.04, a claim 0.05, opening a hunt 0.06 and a meeting 0.004. On the public network a join or a claim should cost well under 1 XLM. That is
 worked out from the network's settings, not measured.
 
-## Your account
+## Your account: a guest or a wallet
 
-A player needs no wallet. The first claim makes a guest account on the test network, whose key
-stays in the browser. *Use it on another device* shows the key as a code to scan. It travels in the
+**A guest** needs nothing. The first claim makes an account on the test network, whose key stays in
+the browser. *Use it on another device* shows the key as a code to scan. It travels in the
 part of a link that browsers never send to a server, and the page takes it out of the address bar
 as it opens. The code is the whole account, so this is for test money only.
+
+**A wallet** can do everything a guest can: claim, dedicate, join, meet, win, and open a hunt with
+prizes from its own balance. Yonder works with [Varial](https://varialwallet.com), the extension
+that was called Freighter, on a computer. The key never leaves it. A band on the page says in plain
+words what the wallet is asking for, with a way out if its window is lost.
+
+- `web/src/signer.ts` is what both have in common: sign a transaction, or sign a permission. Nothing
+  else in the site knows which of the two is playing.
+- `web/src/wallet.ts` checks the network and the account before it asks, so that nobody approves
+  something that could not work. It sends only the very transaction it asked for, and only if the
+  connected account signed it.
+- A meeting code is an authorization entry, not a transaction. A guest's browser signs a new one
+  every minute. A wallet's owner would tire of that, so they sign one when they want to meet
+  someone, and it lasts five minutes.
+- A wallet's owner is never asked twice for one tap. If something changed on Stellar while they were
+  reading, the page says so and lets them try again.
+
+It has been tried from end to end on the test network with a stand-in that speaks Varial's messages
+and signs with a throwaway key, and `web/test/wallet.test.ts` covers refusals, wrong accounts and
+wrong networks. **It has not yet been tried with the real extension.** Phones can't have the
+extension, so there everyone is a guest.
 
 ## Upkeep
 

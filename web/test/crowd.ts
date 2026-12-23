@@ -8,6 +8,8 @@ import { Galaxy } from "yonder-kit/galaxy";
 import { keyAt, lockFor, sign } from "yonder-kit/hunt";
 import { NETWORK, XLM } from "../src/config.ts";
 import { results } from "../src/crew.ts";
+import { keyed } from "../src/signer.ts";
+import type { Signer } from "../src/signer.ts";
 import { Stellar } from "../src/stellar.ts";
 
 const contract = process.env.VITE_CONTRACT, size = Number(process.argv[2] ?? 20);
@@ -15,8 +17,8 @@ assert.ok(contract, "set VITE_CONTRACT to the contract's address");
 const chain = new Stellar(NETWORK, contract);
 const galaxy = await Galaxy.load(readFileSync(new URL("../../kit/galaxy.wasm", import.meta.url)));
 
-async function all<T>(name: string, people: Keypair[], work: (p: Keypair, i: number) => Promise<T>) {
-  const start = performance.now(), times: number[] = [], failed = new Map<string, number>(), ok: Keypair[] = [];
+async function all<T>(name: string, people: Signer[], work: (p: Signer, i: number) => Promise<T>) {
+  const start = performance.now(), times: number[] = [], failed = new Map<string, number>(), ok: Signer[] = [];
   await Promise.all(people.map(async (p, i) => {
     try {
       await work(p, i);
@@ -33,7 +35,7 @@ async function all<T>(name: string, people: Keypair[], work: (p: Keypair, i: num
   return ok;
 }
 
-const organiser = Keypair.random(), title = `Crowd test ${Date.now() % 100000}`, crowd = Array.from({ length: size }, () => Keypair.random());
+const organiser = keyed(Keypair.random()), title = `Crowd test ${Date.now() % 100000}`, crowd = Array.from({ length: size }, () => keyed(Keypair.random()));
 await chain.fund(organiser.publicKey());
 const stars = survey(galaxy, await patchFor(organiser.publicKey(), title)), star = stars.find((s) => s.planets.length === 4)!;
 const endsAt = Math.floor(Date.now() / 1000) + 600, terms = { organiser: organiser.publicKey(), title, endsAt };

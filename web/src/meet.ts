@@ -1,22 +1,27 @@
 // Meeting someone in a hunt: one of you shows a code, the other scans it, and a
 // line joins your two stars. Both of you sign, and only the one who scans sends.
 import QRCode from "qrcode";
-import { CODE, inviter } from "yonder-kit/meet";
+import { CODE, CODE_LIFE, inviter } from "yonder-kit/meet";
 import { meetSound, tick as click } from "./audio.ts";
 import type { Chain, Hunter, Place, Receipt, Snapshot } from "./chain.ts";
 import { plain, spot } from "./chain.ts";
 import { strangers } from "./crew.ts";
 import { buzz } from "./device.ts";
+import { LEDGER_MS } from "./config.ts";
 import { pageUrl } from "./live.ts";
 import type { Scanner } from "./scan.ts";
 import type { Hand } from "./pieces.ts";
 import { button, link, progress, written } from "./sheet.ts";
-import { busy, h, plural } from "./ui.ts";
-import type { Keypair } from "@stellar/stellar-sdk";
+import type { Signer } from "./signer.ts";
+import { busy, clockText, h, plural } from "./ui.ts";
+import { WALLET } from "./wallet.ts";
 
 /** Seconds before a code that nobody scanned gives way to a new one. It lasts two
  *  minutes, so whoever scans it always has at least one left to say yes. */
 const FRESH = 60;
+/** A wallet's owner has to agree to each code, so theirs lasts for five minutes,
+ *  and is taken off show after four. In ledgers, and in seconds. */
+const LONG_LIFE = 60, LONG_FRESH = 240;
 
 /** A code's address, as the QR shows it: the hunt, then the code. */
 export const MEET = /#\/meet\/(\d{1,9})\/([\w-]{144})$/;
@@ -24,7 +29,7 @@ export const MEET = /#\/meet\/(\d{1,9})\/([\w-]{144})$/;
 type Me = Hunter & { home: Place };
 interface Table {
   chain: Chain;
-  key: Keypair;
+  key: Signer;
   hunt: number;
   centre: Place;
   live: () => Snapshot;
@@ -66,19 +71,27 @@ export function meeting(table: Table, scanned?: string): Meeting {
   let known = me().met.length, friend: Hunter | null = null, receipt: Receipt | null = null;
   const qr = h("img.qr", { alt: "Your code, for someone you meet to scan" });
   let madeAt = -Infinity, madeFor = 0, making = false;
+  const lasts = key.asks ? LONG_FRESH : FRESH, left = () => madeAt / 1000 + lasts - performance.now() / 1000;
+  /** Whether there is a code to show. A wallet's code goes when its time is up, or once it is used. */
+  const ready = () => !!qr.getAttribute("src") && left() > 0 && madeFor === me().met.length;
+  const countdown = h("span");
 
   const person = (star: Place) => live().crew.find((p) => p.home && spot(p.home) === spot(star));
 
+  async function sign() {
+    const asked = performance.now(), mine = await chain.invite(key, hunt, key.asks ? LONG_LIFE : CODE_LIFE);
+    qr.src = await QRCode.toDataURL(pageUrl(`meet/${hunt}/${mine}`), { margin: 2, width: 720, errorCorrectionLevel: "L" });
+    madeAt = asked; // its time began to run while a wallet was being read
+    madeFor = me().met.length;
+  }
   /** Signs a new code, unless the one on show is still good. A meeting since it was made may have spent it. */
   async function refresh() {
     const friends = me().met.length;
-    if (view !== "show" || making || document.hidden || (friends === madeFor && performance.now() - madeAt < FRESH * 1000)) return;
+    if (view !== "show" || making || document.hidden || (friends === madeFor && left() > 0)) return;
     making = true;
     if (friends !== madeFor) (madeFor = friends), qr.removeAttribute("src");
     try {
-      const mine = await chain.invite(key, hunt);
-      qr.src = await QRCode.toDataURL(pageUrl(`meet/${hunt}/${mine}`), { margin: 2, width: 720, errorCorrectionLevel: "L" });
-      madeAt = performance.now();
+      await sign();
       if (error) (error = ""), redraw();
     } catch (e) {
       const why = plain(e);
@@ -87,13 +100,19 @@ export function meeting(table: Table, scanned?: string): Meeting {
     }
     making = false;
   }
-  const timer = setInterval(() => void refresh(), 1000);
+  /** A wallet is asked only when its owner taps the button. */
+  function tend() {
+    if (!key.asks) return void refresh();
+    countdown.textContent = clockText(left());
+    if (qr.getAttribute("src") && !ready()) qr.removeAttribute("src"), view === "show" && redraw();
+  }
+  const timer = setInterval(tend, 1000);
 
   function go(to: typeof view) {
     error = "";
     if (to !== "scan") camera?.stop(), (camera = null);
     view = to;
-    if (to === "show") known = me().met.length, void refresh();
+    if (to === "show") known = me().met.length, tend();
     redraw();
   }
 
@@ -133,11 +152,11 @@ export function meeting(table: Table, scanned?: string): Meeting {
 
   function show() {
     const helper = clue.wanted() && clue.seek(), near = helper || strangers(live().crew, me(), centre)[0], friends = me().met.map((s) => person(s)?.nickname).filter(Boolean);
+    const seal = button("Sign my code", { onclick: () => void busy(seal, `Asking ${WALLET}`, async () => ((error = ""), await sign()), (e) => (error = plain(e))).finally(() => closed || (tend(), redraw())) });
     return [
       h("h2", {}, "Meet someone"),
-      h("p", {}, "Ask them to scan this. A line will join your two stars for good."),
-      h("div.code", {}, qr),
-      h("p.small", {}, "It works for one person, and changes every minute."),
+      ...(key.asks && !ready() ? [h("p", {}, "Your wallet signs a code, someone scans it, and a line joins your two stars for good."), h("div.row", {}, seal), h("p.small", {}, "All the code can do is join your star to one other person's. It lasts for four minutes.")]
+        : [h("p", {}, "Ask them to scan this. A line will join your two stars for good."), h("div.code", {}, qr), h("p.small", {}, ...(key.asks ? ["It works for one person, for ", countdown, "."] : ["It works for one person, and changes every minute."]))]),
       helper ? h("p.quest", {}, h("strong", {}, helper.nickname), " holds a piece of the clue you need. Can you find them?")
         : near && h("p.quest", {}, "The star nearest yours is ", h("strong", {}, near.nickname), "'s. Can you find them?"),
       friends.length > 0 && h("p.small", {}, `You have met ${friends.join(", ")}.`),
@@ -189,7 +208,7 @@ export function meeting(table: Table, scanned?: string): Meeting {
     ];
   }
 
-  void refresh();
+  tend();
   return {
     facing,
     draw() {

@@ -27,14 +27,14 @@ import { ignite } from "./moments.ts";
 import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, OPENING, plain as spoken, type Line, planetLines, planetQuestion, QUESTIONS, SUPPLY_LINE, warpLine } from "./narration.ts";
 import { asTold, differences, rows, type Row } from "./proof.ts";
 import type { Stage } from "./scene.ts";
-import { account, adopt, carried, daybook, guest, hasGuest } from "./session.ts";
+import { account, adopt, carried, daybook, hasGuest, myAddress, useWallet, wallet } from "./session.ts";
 import { copyLink } from "./sheet.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
 import { store } from "./store.ts";
-import { clockText, PATIENCE, SLOW } from "./ui.ts";
+import { clockText, PATIENCE, raiseCursor, short, SLOW, whenSlow } from "./ui.ts";
+import { canHaveWallet, current, installed, leave, rightNetwork, WALLET } from "./wallet.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 
-const short = (a: string) => (a.length > 12 ? `${a.slice(0, 5)}…${a.slice(-4)}` : a);
 const fmt = (n: number) => n.toLocaleString("en-US");
 const count = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? "" : "s"}`;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -57,8 +57,6 @@ let disco: Discovery | null | undefined; // who the chain says discovered sys; u
 /** The connection to Stellar, made once and only when something needs it: the title doesn't wait for it. */
 let link_: Promise<Chain> | null = null;
 const chain = () => (link_ ??= openChain(cosmos).then((c) => c.chain).catch((e) => ((link_ = null), Promise.reject(e))));
-/** This browser's guest account, or "" until it has one. */
-const myAddress = () => (hasGuest() ? guest().publicKey() : "");
 const about = (address: string) => `${NETWORK.explorer}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
 const out = (href: string, label: string, cls = "log__link") => `<a class="${cls}" href="${href}" target="_blank" rel="noopener">${label} ↗</a>`;
 let focus = -1;
@@ -485,7 +483,7 @@ function flagLine(): string {
       ? `Your flag flies here, planted${where} in ledger ${fmt(ledger)} for ${count(disco.points, "point")}.${to}${days}${err}`
       : `Discovered by <a href="#/sky/${esc(pilot)}">${esc(short(pilot))}</a>${where} in ledger ${fmt(ledger)}.${to}${days}${err}`;
   }
-  return `No explorer has ever claimed ${esc(s.name)}. It is ${esc(s.star.rarity.toLowerCase())}, and worth ${count(points(s), "point")}. Claiming is free and needs no wallet.${err}`;
+  return `No explorer has ever claimed ${esc(s.name)}. It is ${esc(s.star.rarity.toLowerCase())}, and worth ${count(points(s), "point")}. Claiming is free${wallet() ? "" : " and needs no wallet"}.${err}`;
 }
 
 function systemActions(): string {
@@ -493,7 +491,7 @@ function systemActions(): string {
     ? `<button class="contact-button" data-act="claim">Claim this star</button>`
     : `<button class="contact-button" data-act="warp">Warp on</button>`;
   const dim = disco?.beacon && disco.beacon.brightness < 0.6 && !claimState.pending;
-  return `${main}<span class="log__links">${disco === null && !claimState.pending ? link("warp", "Warp on") : ""}${disco ? link("certificate", "Certificate") : ""}${dim ? link("relight", "Relight its beacon") : ""}${link("prove", "Ask the chain")}${narrow() ? link("record", "Star record") : ""}${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}${sys?.planets.length ? link("planets", "Planets") : ""}${link("almanac", "Alignments nearby")}${link("jump", "Jump to")}</span>`;
+  return `${main}<span class="log__links">${disco === null && !claimState.pending ? (!myAddress() && canHaveWallet() ? link("walletclaim", "Claim with a wallet") : "") + link("warp", "Warp on") : ""}${disco ? link("certificate", "Certificate") : ""}${dim ? link("relight", "Relight its beacon") : ""}${link("prove", "Ask the chain")}${narrow() ? link("record", "Star record") : ""}${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}${sys?.planets.length ? link("planets", "Planets") : ""}${link("almanac", "Alignments nearby")}${link("jump", "Jump to")}</span>`;
 }
 
 function rerenderSystem() {
@@ -975,19 +973,19 @@ function warpTo(s: System) {
 }
 
 // ================= claim (Act 5) =================
-/** Do something that Stellar records, with the guest account of this browser, showing each step under the narration. */
+/** Do something that Stellar records, with the player's account, showing each step under the narration. */
 async function record(work: (c: Chain, say: (doing: string) => void) => Promise<void>) {
   if (!sys || claimState.pending) return;
   const mine = (claimState = { pending: "Calling Stellar" } as typeof claimState);
   const say = (doing: string) => ((mine.pending = doing), rerenderSystem());
   say(mine.pending!);
-  const slow = setTimeout(() => ((mine.slow = true), rerenderSystem()), PATIENCE);
+  const fine = whenSlow(() => ((mine.slow = true), rerenderSystem()));
   try {
     await work(await chain(), say);
   } catch (e) {
     mine.error = friendly(e);
   }
-  clearTimeout(slow);
+  fine();
   mine.pending = undefined;
   void refreshDiscovery();
 }
@@ -1056,15 +1054,39 @@ async function proofModal(s: System) {
 }
 
 function updateWallet() {
-  $("walletBtn").textContent = myAddress() ? short(myAddress()) : "No wallet needed";
+  $("walletBtn").textContent = myAddress() ? short(myAddress()) : canHaveWallet() ? "Connect a wallet" : "No wallet needed";
+  $("walletBtn").title = wallet() ? "Your wallet" : myAddress() ? "Your guest account" : "How you play";
+  $("walletBtn").classList.toggle("linked", !!wallet());
+  $("skyLink").hidden = !myAddress();
+}
+async function connectWallet() {
+  modal.close();
+  const { connect } = await import("./connect.ts"), chosen = await connect();
+  updateWallet();
+  if (scene === 4) rerenderSystem();
+  return chosen;
+}
+/** Says so if the wallet can't sign for this account just now. */
+async function checkWallet(own: string) {
+  const n = dialog, there = await installed(), [right, now] = there ? await Promise.all([rightNetwork(), current()]) : [true, ""];
+  if (!still(n)) return;
+  $("walletNow").textContent = !there ? `${WALLET} is not answering in this browser. Check that it is turned on.` : !right ? `${WALLET} is on another network now. Switch it to Test Net before you claim anything.`
+    : now && now !== own ? `${WALLET} is on another account now, ${short(now)}. Switch back there, or disconnect here and connect again.` : "";
 }
 const badges = () => `<p class="medals__t">Mission badges</p>${cabinet()}<p class="note">For flying the lander. They are kept in this browser, not on Stellar.</p>`;
+/** Two ways to play. A phone has only the first. */
+const ways = () => `<div class="ways"><section><h3>Play as a guest</h3><p>Nothing to install. When you claim your first star, this browser makes you an account on Stellar's test network and fills it with free test money.</p><button class="contact-button" data-act="close">Play as a guest</button></section>
+    <section><h3>Use your own wallet</h3><p>Play as your own Stellar account, with the ${WALLET} wallet. It asks you before it signs anything.</p><button class="contact-button" data-act="connect">Connect a wallet</button></section></div>
+    <p class="note">Both can do everything here. A guest is quicker, since nothing stops to ask. Either way the money is test money, with no value.</p>`;
 async function walletClick() {
-  const me = myAddress();
-  if (!me) return openModal("No wallet needed", `<p>Everything here is free to explore. When you claim your first star, this browser makes you a guest account on Stellar's test network and fills it with free test money.</p>
-    <p class="note">The account's key stays in this browser. Test money has no value, so there is nothing to lose. Never keep real money in it.</p>
+  const me = myAddress(), own = wallet();
+  if (!me) return openModal(canHaveWallet() ? "How will you play?" : "No wallet needed", `${canHaveWallet() ? ways() : `<p>Everything here is free to explore. When you claim your first star, this browser makes you a guest account on Stellar's test network and fills it with free test money.</p>
+    <p class="note">The account's key stays in this browser. Test money has no value, so there is nothing to lose. Never keep real money in it. On a computer you can also connect a wallet.</p>`}
     <div class="log__actions"><button class="log__link" data-act="bring">Bring an account from another device</button></div>${badges()}`);
-  openModal("Your guest account", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p>
+  if (own) openModal("Your wallet", `<p class="address">${esc(own)}</p><p id="mine"><span class="pending">Reading Stellar</span></p><p class="note" id="walletNow"></p>
+    <p class="note">Connected with ${WALLET}, on ${NETWORK.name}. The wallet keeps your key, and asks you before it signs anything. ${out(about(own), "See it on Stellar", "")}</p>
+    <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="disconnect">Disconnect${hasGuest() ? ", and play as a guest again" : ""}</button></div>${badges()}`), void checkWallet(own);
+  else openModal("Your guest account", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p>
     <p class="note">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>
     <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="carry">Use it on another device</button><button class="log__link" data-act="bring">Bring one here</button></div>${badges()}`);
   const say = (html: string) => modal.open && document.getElementById("mine") && ($("mine").innerHTML = html);
@@ -1089,13 +1111,14 @@ function bringModal(code = "") {
   const mine = myAddress();
   openModal("Bring an account here", `<form>${code ? `<p>Use the account from your other device in this browser?</p><input type="hidden" name="code" value="${esc(code)}">`
     : `<label class="f"><span>The code from your other device</span><input class="f" name="code" required autocomplete="off" spellcheck="false"></label>`}
-    ${mine ? `<p class="note">It takes the place of ${esc(short(mine))}, the account in this browser now.</p>` : ""}
+    ${mine ? `<p class="note">It takes the place of ${esc(short(mine))}, ${wallet() ? "your wallet, which stays yours" : "the account in this browser now"}.</p>` : ""}
     <p class="note">Only do this with your own code. Never paste a key that holds real money.</p><p class="form-err" id="bringErr"></p><div class="log__actions"><button class="contact-button">Use it here</button></div></form>`);
   modal.querySelector("form")!.addEventListener("submit", (e) => {
     e.preventDefault();
     const typed = String(new FormData(e.target as HTMLFormElement).get("code")).trim().split("/").at(-1)!;
     try {
       adopt(typed);
+      useWallet(null);
     } catch {
       return void ($("bringErr").textContent = "That is not a Yonder account code. It starts with S and has 56 letters and numbers.");
     }
@@ -1199,13 +1222,6 @@ function setCC(on: boolean) {
 }
 
 // ================= cursor, parallax =================
-/** An open dialog sits in the browser's top layer, over any z-index: the cursor joins it there as a popover, put back on top each time. */
-function raiseCursor() {
-  const c = $("cursor");
-  if (!c.popover || !c.showPopover) return;
-  if (c.matches(":popover-open")) c.hidePopover();
-  c.showPopover();
-}
 function bindCursor() {
   if (!matchMedia("(pointer: fine)").matches || reducedMotion) return;
   document.documentElement.classList.add("has-cursor");
@@ -1243,6 +1259,15 @@ function onAct(act: string, at?: string, el?: HTMLElement) {
   if (act === "dedicate") return void dedicateModal(cosmos.systemAt(...(at!.split(",").map(Number) as [number, number]))!);
   if (act === "carry") return void carryModal();
   if (act === "bring") return bringModal();
+  if (act === "connect") return void connectWallet().then((chosen) => void (chosen && walletClick()));
+  if (act === "walletclaim") return void connectWallet().then((chosen) => void (chosen && claim()));
+  if (act === "disconnect") {
+    void leave();
+    useWallet(null);
+    updateWallet();
+    if (scene === 4) rerenderSystem();
+    return void walletClick();
+  }
   if (act === "copykey") return void copyLink(el!, carried(), "Copy this code:", "Copied");
   if (act === "tilt") return void askToTilt(stage).then((yes) => (el!.textContent = yes ? "Tilting is on" : "Your phone said no"));
   if (act === "certificate") return certificateModal(sys!);
@@ -1451,7 +1476,6 @@ async function boot() {
   $("dailyLink").textContent = finished(daybook()[today]) ? `Daily Star ${today}, played` : `Play Daily Star ${today}`;
   $("olRoll").onclick = () => (tick(), (target = randomTarget()), showTarget());
   void latestDiscovery();
-  $("skyLink").hidden = !hasGuest();
   updateWallet();
   updateJourney();
   $("opening").classList.add("opening--ready");

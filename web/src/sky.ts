@@ -8,10 +8,10 @@ import { arrange } from "./crew.ts";
 import { dedication } from "./dedicate.ts";
 import type { Helm } from "./helm.ts";
 import { pageUrl } from "./live.ts";
-import { guest, hasGuest } from "./session.ts";
+import { myAddress } from "./session.ts";
 import { about, button, Certificate, colours, copyLink, link, Sheet } from "./sheet.ts";
 import { wash } from "./show.ts";
-import { dayText, h, plural } from "./ui.ts";
+import { dayText, h, plural, short } from "./ui.ts";
 
 interface Mine extends Claimed {
   star: System;
@@ -21,7 +21,7 @@ interface Mine extends Claimed {
 }
 
 export async function sky(root: HTMLElement, helm: Helm, address: string) {
-  const { chain, galaxy, stage } = helm, me = hasGuest() ? guest().publicKey() : "", own = !address || address === me;
+  const { chain, galaxy, stage } = helm, me = myAddress(), own = !address || address === me;
   const read = async (): Promise<Mine[]> => {
     const claims = (address || me ? await chain.sky(address || me) : []).filter((c) => galaxy.systemAt(c.x, c.y)), at = arrange(claims);
     return claims.map((c, i) => {
@@ -104,4 +104,3 @@ export async function sky(root: HTMLElement, helm: Helm, address: string) {
   draw();
 }
 
-export const short = (address: string) => `${address.slice(0, 5)}…${address.slice(-4)}`;

@@ -82,6 +82,9 @@ export function strangers(crew: Hunter[], me: Hunter & { home: Place }, centre: 
   return settlers(crew, centre).filter((p) => p.address !== me.address && !met.has(spot(p.home))).sort((a, b) => far(a) - far(b));
 }
 
+/** Whom someone has met, with one more. Stellar's own list may have them already. */
+export const andMet = (met: Place[], star: Place): Place[] => (met.some((s) => spot(s) === spot(star)) ? met : [...met, star]);
+
 /** A crew with what a player has just done in it: Stellar's answer to the next
  *  question can still be a moment behind its answer to the last one. */
 export function caughtUp(crew: Hunter[], address: string, did: Partial<Hunter>): Hunter[] {

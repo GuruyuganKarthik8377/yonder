@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import type { Chain, Hunter, Snapshot } from "../src/chain.ts";
 import { slowBy } from "../src/clock.ts";
-import { caughtUp } from "../src/crew.ts";
+import { andMet, caughtUp } from "../src/crew.ts";
 import { store } from "../src/store.ts";
 
 test("a clock that is minutes out is put right, and one that is close is left alone", () => {
@@ -35,6 +35,8 @@ test("an answer that is behind does not undo what the player just did", () => {
   const star = { x: 3, y: 4 }, met = [seat("ana", { home, settledAt: 19, met: [star] })];
   assert.deepEqual(caughtUp([seat("ana", { home, settledAt: 19 })], "ana", { ...did, met: [star] }), met);
   assert.equal(caughtUp(met, "ana", { ...did, met: [star] }), met);
+  assert.deepEqual(andMet([], star), [star]);
+  assert.deepEqual(andMet([home, star], star), [home, star]); // Stellar told the page before the sender heard back
 });
 
 test("a hunt is followed by one loop, and an old answer never replaces a newer one", async () => {

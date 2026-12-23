@@ -12,7 +12,10 @@ import type { Hunter, Rules } from "../src/chain.ts";
 import { atlas, constellation, drawing, finders, homes, meetings, results, strangers } from "../src/crew.ts";
 import { brought, gathered, hand, helpers, open, openings, whole } from "../src/pieces.ts";
 import { Rehearsal } from "../src/rehearsal.ts";
+import { keyed } from "../src/signer.ts";
 import { nicknamed, tidyNickname, tidy, titled } from "../src/words.ts";
+
+const newcomer = () => keyed(Keypair.random());
 
 const galaxy = await Galaxy.load(readFileSync(new URL("../../kit/galaxy.wasm", import.meta.url)));
 const refused = (code: number) => (e: unknown) => e instanceof Refusal && e.code === code;
@@ -20,7 +23,7 @@ const refused = (code: number) => (e: unknown) => e instanceof Refusal && e.code
 async function world() {
   const saved = new Map<string, string>();
   const chain = new Rehearsal({ getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => void saved.set(k, v) }, (x, y) => !!galaxy.systemAt(x, y), 0);
-  const organiser = Keypair.random(), title = "Test hunt";
+  const organiser = newcomer(), title = "Test hunt";
   const stars = survey(galaxy, await patchFor(organiser.publicKey(), title));
   const star = stars.find((s) => s.planets.length === 4)!, said = suggest(stars, star);
   const endsAt = Math.floor(Date.now() / 1000) + 600;
@@ -33,7 +36,7 @@ async function world() {
 test("a hunt from the clue to the constellation", async () => {
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { chain, organiser, stars, star, said, id } = await world();
-  const crew = ["Ana", "Ben", "Cem"].map((name) => ({ name, key: Keypair.random() }));
+  const crew = ["Ana", "Ben", "Cem"].map((name) => ({ name, key: newcomer() }));
   for (const [i, p] of crew.entries()) {
     await chain.join(p.key, id, p.name);
     mock.timers.tick(10_000);
@@ -65,7 +68,7 @@ test("a hunt from the clue to the constellation", async () => {
   await assert.rejects(chain.reveal(organiser, id, star), refused(8));
 
   mock.timers.tick(600_000);
-  await assert.rejects(chain.join(Keypair.random(), id, "Late"), refused(7));
+  await assert.rejects(chain.join(newcomer(), id, "Late"), refused(7));
   await chain.reveal(organiser, id, star);
   await chain.refund(organiser, id);
   await assert.rejects(chain.refund(organiser, id), refused(13));
@@ -86,7 +89,7 @@ test("a false reveal is caught by every browser", async () => {
 });
 
 test("the stand-in refuses what the contract refuses", async () => {
-  const { chain, id, stars } = await world(), ana = Keypair.random(), ben = Keypair.random();
+  const { chain, id, stars } = await world(), ana = newcomer(), ben = newcomer();
   await assert.rejects(chain.join(ana, 99, "Ana"), refused(3));
   for (const bad of ["", "   ", "<b>", "x".repeat(21)]) await assert.rejects(chain.join(ana, id, bad), refused(5));
   await chain.join(ana, id, "Ana");
@@ -100,7 +103,7 @@ test("the stand-in refuses what the contract refuses", async () => {
 });
 
 test("two people who meet join their stars, once, with a fresh code", async () => {
-  const { chain, id, stars } = await world(), [ana, ben, cem] = [0, 0, 0].map(() => Keypair.random());
+  const { chain, id, stars } = await world(), [ana, ben, cem] = [0, 0, 0].map(() => newcomer());
   for (const [i, p] of [ana, ben, cem].entries()) await chain.join(p, id, "ABC"[i]);
   await chain.settle(ana, id, stars[0]);
   await assert.rejects(chain.meet(ben, id, await chain.invite(ana, id)), refused(23));
@@ -109,7 +112,7 @@ test("two people who meet join their stars, once, with a fresh code", async () =
 
   const code = await chain.invite(ana, id);
   await assert.rejects(chain.meet(ana, id, code), refused(24));
-  await assert.rejects(chain.meet(Keypair.random(), id, code), refused(10));
+  await assert.rejects(chain.meet(newcomer(), id, code), refused(10));
   await chain.meet(ben, id, code);
   await assert.rejects(chain.meet(cem, id, code), (e) => e instanceof Refusal && /used/.test(e.message));
   await assert.rejects(chain.meet(ana, id, await chain.invite(ben, id)), refused(22)); // the other way round
@@ -139,7 +142,7 @@ test("a shared clue: one piece each, and meeting people brings the rest", async 
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { chain, organiser, stars, star, rules } = await world();
   const { id } = await chain.createHunt(organiser, { ...rules, title: "Shared", clue: share(say(star, ["cls", "worlds", "belt"])) });
-  const keys = ["Ana", "Ben", "Cem", "Dan"].map(() => Keypair.random()), [ana, ben, cem, dan] = keys.map((k) => k.publicKey());
+  const keys = ["Ana", "Ben", "Cem", "Dan"].map(() => newcomer()), [ana, ben, cem, dan] = keys.map((k) => k.publicKey());
   for (const [i, key] of keys.entries()) {
     await chain.join(key, id, "ABCD"[i]);
     await chain.settle(key, id, stars[i * 100]);
@@ -195,7 +198,7 @@ test("a constellation reaches every star with the shortest lines", () => {
 });
 
 test("a home stays when its owner claims another star, and says where it was won", async () => {
-  const { chain, id, stars, rules } = await world(), ana = Keypair.random(), other = stars[7];
+  const { chain, id, stars, rules } = await world(), ana = newcomer(), other = stars[7];
   await chain.join(ana, id, "Ana");
   await chain.settle(ana, id, stars[0]);
   await chain.claim(ana, other);

@@ -4,8 +4,7 @@ import { tick as click } from "./audio.ts";
 import type { Chain, Receipt, Snapshot } from "./chain.ts";
 import type { Trail } from "./session.ts";
 import { button, link } from "./sheet.ts";
-import { short } from "./sky.ts";
-import { h, xlm } from "./ui.ts";
+import { h, short, xlm } from "./ui.ts";
 
 interface Card {
   ask: string;
@@ -17,14 +16,14 @@ interface Card {
   proof?: (string | HTMLElement)[];
 }
 
-function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string | null, met: boolean, did: Trail): Card[] {
+function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string | null, met: boolean, did: Trail, wallet: boolean): Card[] {
   const out = (label: string, href: string) => (href ? [" ", h("a", { href, target: "_blank", rel: "noopener" }, label)] : []);
   const cost = (r: Receipt) => (r.fee ? ` and cost ${r.fee.toFixed(r.fee < 0.1 ? 3 : 2)} test XLM` : "");
   const took = (what: string, r?: Receipt) => r && [`${what} took ${r.seconds.toFixed(1)} seconds${cost(r)}.`, ...out("See it on Stellar", chain.link(r))];
   return [
     {
       ask: "Who had to approve your account?", choices: ["Stellar", "Nobody", "Your host"], right: 1,
-      told: "Nobody. Your browser made up a secret key, and whoever holds that key controls the account. Stellar's test faucet then put free test money in it. On the real network, somebody has to send it a little real money first.",
+      told: `Nobody. Your ${wallet ? "wallet" : "browser"} made up a secret key, and whoever holds that key controls the account. Stellar's test faucet ${wallet ? "gives such accounts free test money" : "then put free test money in it"}. On the real network, somebody has to send it a little real money first.`,
       proof: [`Yours is ${short(address)}.`, ...out("Look it up", chain.about(address))],
     },
     {
@@ -42,7 +41,7 @@ function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string |
     }] : []),
     ...(met ? [{
       ask: "Two of you met, but only one sent it. How did the other agree?", choices: ["They signed it beforehand", "They didn't have to", "Your host agreed for them"], right: 0,
-      told: "They signed it beforehand. The code was a signed slip: good for one meeting, in this hunt, for two minutes. The other person added their own signature and sent both. Stellar checked the two before the contract did anything. In the same way an app can act for you on Stellar, but only as far as you signed.",
+      told: "They signed it beforehand. The code was a signed slip: good for one meeting, in this hunt, for a few minutes. The other person added their own signature and sent both. Stellar checked the two before the contract did anything. In the same way an app can act for you on Stellar, but only as far as you signed.",
       proof: did.meet && took("Your meeting", did.meet),
     }] : []),
     ...(hunt.prize > 0n ? [{
@@ -54,8 +53,8 @@ function cards(chain: Chain, { hunt }: Snapshot, address: string, star: string |
 }
 
 /** Runs the lesson inside a sheet. `redraw` shows it afresh; `leave` ends it. */
-export function lesson(chain: Chain, live: Snapshot, address: string, star: string | null, met: boolean, did: Trail, redraw: () => void, leave: () => void): () => HTMLElement[] {
-  const all = cards(chain, live, address, star, met, did);
+export function lesson(chain: Chain, live: Snapshot, address: string, star: string | null, met: boolean, did: Trail, wallet: boolean, redraw: () => void, leave: () => void): () => HTMLElement[] {
+  const all = cards(chain, live, address, star, met, did, wallet);
   let at = 0, guess: number | null = null, right = 0;
   const answer = (i: number) => {
     click();

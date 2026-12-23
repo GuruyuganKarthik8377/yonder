@@ -12,6 +12,7 @@ import { NETWORK, XLM } from "../src/config.ts";
 import type { Receipt } from "../src/chain.ts";
 import { OLD_CODE, Refusal, spot, USED_CODE } from "../src/chain.ts";
 import { meetings } from "../src/crew.ts";
+import { keyed } from "../src/signer.ts";
 import { Stellar } from "../src/stellar.ts";
 
 const contract = process.env.VITE_CONTRACT;
@@ -35,7 +36,7 @@ async function timed<T>(name: string, work: Promise<T>): Promise<T> {
   return done;
 }
 
-const organiser = Keypair.random(), ana = Keypair.random(), title = `Live test ${Date.now() % 100000}`;
+const organiser = keyed(Keypair.random()), ana = keyed(Keypair.random()), title = `Live test ${Date.now() % 100000}`;
 await timed("fund organiser", chain.fund(organiser.publicKey()));
 await timed("fund player", chain.fund(ana.publicKey()));
 const stars = survey(galaxy, await patchFor(organiser.publicKey(), title));
@@ -66,7 +67,7 @@ const [latest] = await timed("map of events", chain.gatherings());
 assert.deepEqual([latest.hunt.title, latest.crew.map((p) => p.home)], [title, [{ x: home.x, y: home.y }]]);
 
 // Ben scans Ana's code. A second person can't use it, and nor can one made for another hunt.
-const ben = Keypair.random(), cem = Keypair.random();
+const ben = keyed(Keypair.random()), cem = keyed(Keypair.random());
 await Promise.all([ben, cem].map((p) => chain.fund(p.publicKey())));
 for (const [i, p] of [ben, cem].entries()) await chain.join(p, id, ["Ben", "Cem"][i]), await chain.settle(p, id, stars.filter((s) => s !== home && s !== star)[40 + i]);
 const code = await timed("sign a code", chain.invite(ana, id));
@@ -85,7 +86,7 @@ assert.equal(place, 1);
 const [beacon] = await readBeacons(server, contract, [home]);
 console.log(`beacon           ${beacon!.daysLeft.toFixed(1)} days left, brightness ${beacon!.brightness.toFixed(2)}`);
 const tx = await relight(server, NETWORK.passphrase, organiser.publicKey(), contract, home);
-tx.sign(organiser);
+await organiser.sign(tx, "");
 const sent = await server.sendTransaction(tx), lit = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 700 });
 console.log(`relight          ${lit.status}  ${(await fee(sent.hash)).toFixed(4)} XLM, now ${(await readBeacons(server, contract, [home]))[0]!.daysLeft.toFixed(1)} days`);
 
