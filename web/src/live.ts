@@ -26,6 +26,8 @@ export interface Patch {
   stars: System[];
   /** The real stars around the patch, for the eye only. */
   around: StarPoint[];
+  /** All at nearly one depth, for a picture where every place counts. */
+  flat?: boolean;
 }
 const patches = new Map<string, Promise<Patch>>();
 /** A hunt's patch of the galaxy, worked out once. */

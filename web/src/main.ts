@@ -13,8 +13,10 @@ import type { Chain, Discovery, News, Pilot, Place } from "./chain.ts";
 import { Clock } from "./clock.ts";
 import { CONTRACT, COORD_MAX, LEDGER_MS, NETWORK } from "./config.ts";
 import { cellOf, tidyName, type Cosmos, type Planet, type StarPoint, type System } from "./cosmos.ts";
+import { almanac, apart, chance, type Coming } from "./alignment.ts";
 import { finished } from "./daybook.ts";
-import { askToTilt, tilt, tiltNeedsAsking } from "./device.ts";
+import { dedication } from "./dedicate.ts";
+import { askToTilt, buzz, tilt, tiltNeedsAsking } from "./device.ts";
 import { tank } from "./fuel.ts";
 import { Helm } from "./helm.ts";
 import { openChain, openGalaxy } from "./live.ts";
@@ -26,7 +28,7 @@ import { asTold, differences, rows, type Row } from "./proof.ts";
 import type { Stage } from "./scene.ts";
 import { account, adopt, carried, daybook, guest, hasGuest } from "./session.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
-import { PATIENCE, SLOW } from "./ui.ts";
+import { clockText, PATIENCE, SLOW } from "./ui.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 
 const short = (a: string) => (a.length > 12 ? `${a.slice(0, 5)}…${a.slice(-4)}` : a);
@@ -380,7 +382,8 @@ async function arrive(s: System, from: number) {
     await Promise.all([fading, stage.overview()]);
   }
   await fading;
-  void showLog({ layout: "left", question: QUESTIONS.arrival, lines: [...(tank.endless ? [] : [SUPPLY_LINE]), ...captainsLog(s)], data: systemData(), actions: systemActions() }); // narration never blocks paging
+  const hurry = clock.ledger > 0 && !!chance(cosmos, s, clock.now(), 300_000 / LEDGER_MS); // its planets are about to line up: no time for the whole story
+  void showLog({ layout: "left", question: QUESTIONS.arrival, lines: hurry ? captainsLog(s).slice(0, 1) : [...(tank.endless ? [] : [SUPPLY_LINE]), ...captainsLog(s)], data: systemData(), actions: systemActions() }); // narration never blocks paging
   showDossier(s);
 }
 
@@ -389,8 +392,37 @@ const link = (act: string, label: string) => `<button class="log__link" data-act
 
 /** The flag: a paragraph after the narration, re-rendered in place as the chain answers. */
 function systemData(): string {
-  return `<p class="log__text log__flag">${flagLine()}</p>`;
+  return `<p class="log__text log__flag">${flagLine()}</p><p class="log__text aligned" id="aligned">${alignedLine()}</p>`;
 }
+
+/** Whether a claim would be in time for an alignment, counted down to the second. */
+function alignedLine(): string {
+  if (!sys || !clock.ledger || claimState.pending) return "";
+  if (disco) {
+    const n = cosmos.alignment(sys, disco.ledger);
+    return n ? `Claimed as ${n} planets stood in line. Its certificate says so.` : "";
+  }
+  const c = chance(cosmos, sys, clock.now(), 2 * 3_600_000 / LEDGER_MS);
+  if (!c) return "";
+  if (c.open) return `<b>${c.planets} planets are in line.</b> Claim it in the next ${Math.ceil(c.seconds)} s and its certificate says so for good.`;
+  return `${c.planets} planets line up in <b>${clockText(c.seconds)}</b>. Claim it then and its certificate is marked for good.`;
+}
+let wasOpen = false;
+function tickAlignment() {
+  const el = document.getElementById("aligned");
+  if (el && scene === 4 && sys) {
+    const html = alignedLine(), open = html.startsWith("<b>");
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.classList.toggle("aligned--open", open);
+    if (open && !wasOpen) buzz(60);
+    wasOpen = open;
+  }
+  document.querySelectorAll<HTMLElement>("[data-ledger]").forEach((e) => {
+    const left = ((Number(e.dataset.ledger) - clock.now()) * LEDGER_MS) / 1000;
+    e.textContent = left > 0 ? clockText(left) : "now";
+  });
+}
+
 
 let claimState: { pending?: string; slow?: boolean; error?: string } = {};
 let unread = ""; // why the last read of the chain failed
@@ -400,11 +432,12 @@ function flagLine(): string {
   const err = claimState.error ? ` <span class="err">${esc(claimState.error)}</span>` : "";
   if (disco === undefined) return unread ? `<span class="err">${esc(unread)}</span> Exploring still works.` : `<span class="pending">Reading Stellar</span>`;
   if (disco) {
-    const { pilot, ledger, beacon } = disco;
+    const { pilot, ledger, beacon, dedicatedTo } = disco;
     const days = beacon ? ` Its beacon shines for ${count(Math.round(beacon.daysLeft), "more day")}.` : "";
+    const to = dedicatedTo ? ` Dedicated to ${esc(dedicatedTo)}.` : "";
     return pilot === myAddress()
-      ? `Your flag flies here, planted in ledger ${fmt(ledger)} for ${count(disco.points, "point")}.${days}${err}`
-      : `Discovered by <a href="${about(pilot)}" target="_blank" rel="noopener">${esc(short(pilot))}</a> in ledger ${fmt(ledger)}.${days}${err}`;
+      ? `Your flag flies here, planted in ledger ${fmt(ledger)} for ${count(disco.points, "point")}.${to}${days}${err}`
+      : `Discovered by <a href="#/sky/${esc(pilot)}">${esc(short(pilot))}</a> in ledger ${fmt(ledger)}.${to}${days}${err}`;
   }
   return `No explorer has ever claimed ${esc(s.name)}. It is ${esc(s.star.rarity.toLowerCase())}, and worth ${count(points(s), "point")}. Claiming is free and needs no wallet.${err}`;
 }
@@ -414,7 +447,7 @@ function systemActions(): string {
     ? `<button class="contact-button" data-act="claim">Claim this star</button>`
     : `<button class="contact-button" data-act="warp">Warp on</button>`;
   const dim = disco?.beacon && disco.beacon.brightness < 0.6 && !claimState.pending;
-  return `${main}<span class="log__links">${disco === null && !claimState.pending ? link("warp", "Warp on") : ""}${disco ? link("certificate", "Certificate") : ""}${dim ? link("relight", "Relight its beacon") : ""}${link("prove", "Ask the chain")}${narrow() ? link("record", "Star record") : ""}${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}${sys?.planets.length ? link("planets", "Planets") : ""}${link("jump", "Jump to")}</span>`;
+  return `${main}<span class="log__links">${disco === null && !claimState.pending ? link("warp", "Warp on") : ""}${disco ? link("certificate", "Certificate") : ""}${dim ? link("relight", "Relight its beacon") : ""}${link("prove", "Ask the chain")}${narrow() ? link("record", "Star record") : ""}${link("explore", "Explore in 3D")}${link("pilot", "Fly the lander")}${sys?.planets.length ? link("planets", "Planets") : ""}${link("almanac", "Alignments nearby")}${link("jump", "Jump to")}</span>`;
 }
 
 function rerenderSystem() {
@@ -773,9 +806,11 @@ async function certificateModal(s: System, fresh = false) {
   if (scene === 0) (target = s), showTarget(); // opened from a link: the journey goes to its star
   let html: string, src: string | null = null;
   try {
-    src = await (await chain()).certificate(s);
+    const c = await chain(), [drawn, d] = await Promise.all([c.certificate(s), c.discovery(s)]), mine = !!d && d.pilot === myAddress();
+    src = drawn;
+    if (fresh && !src) return; // Stellar has not caught up yet: the star's page keeps the link
     html = src
-      ? `<div id="certAt"></div><p class="note">${fresh ? "Yours for good. " : ""}The contract drew this picture itself. It is a token (SEP-50) that can never be sold or moved.</p><div class="log__links pc__links"><button class="log__link" data-act="savecert" data-at="${esc(s.name)}">Save picture</button><button class="log__link" data-act="copycert" data-at="${at}">Copy link</button>${
+      ? `<div id="certAt"></div><p class="note">${fresh ? "Yours for good. " : ""}The contract drew this picture itself. It is a token (SEP-50) that can never be sold or moved.</p><div class="log__links pc__links"><button class="log__link" data-act="savecert" data-at="${esc(s.name)}">Save picture</button><button class="log__link" data-act="copycert" data-at="${at}">Copy link</button>${mine && !d.dedicatedTo ? `<button class="log__link" data-act="dedicate" data-at="${at}">Dedicate it</button>` : ""}${mine ? `<a class="log__link" href="#/sky">Your sky</a>` : ""}${
         sys === s ? "" : `<button class="log__link" data-act="warp" data-at="${at}">Visit ${esc(s.name)}</button>`}</div>`
       : `<p>Nobody has claimed ${esc(s.name)} yet. The first to do so gets its certificate.</p><div class="log__actions"><button class="contact-button" data-act="warp" data-at="${at}">Fly there</button></div>`;
   } catch (e) {
@@ -794,6 +829,37 @@ async function saveCertificate(star: string, btn: HTMLElement) {
   } catch {
     btn.textContent = "Your browser can't save it";
   }
+}
+
+/** Dedicate a star of theirs to someone, then show the certificate that says so. */
+async function dedicateModal(s: System) {
+  if (sys && spot(sys) === spot(s)) s = sys;
+  const c = await chain();
+  openModal(`Dedicate ${s.name}`, `<p>For a person, a day, a memory. You discovered it, so the words are yours.</p>`);
+  $("modalBody").append(dedication(c, s, () => {
+    void certificateModal(s);
+    if (sys === s) void refreshDiscovery();
+  }));
+  modal.querySelector("input")!.focus();
+}
+
+/** What lines up soon around here, that nobody has claimed yet. */
+async function almanacModal() {
+  const title = "Planets in line";
+  openModal(title, `<span class="pending">Working out the orbits</span>`);
+  await sleep(50); // the dialog first: this takes a moment
+  if (!clock.ledger) return openModal(title, `<p class="form-err">Stellar did not answer, so the time there is not known. Please try again.</p>`);
+  const { soon, rare, best } = almanac(cosmos, sys ?? target, clock.now());
+  const some = [...soon.slice(0, 80), ...rare.slice(0, 80), ...best.slice(0, 40)];
+  const taken = await (await chain()).claimed(some.map((s) => s.star)).catch(() => new Set<string>());
+  if (!modal.open) return;
+  const free = (list: Coming[], n: number) => apart(list.filter((c) => !taken.has(spot(c.star))), n);
+  const rows = (list: Coming[]) => list.map((c) => `<li><button data-act="warp" data-at="${spot(c.star)}"><i style="background:${c.star.star.color}"></i><b>${esc(c.star.name)}</b><span>${c.planets} of ${c.star.planets.length} planets</span><time data-ledger="${c.ledger}"></time></button></li>`).join("");
+  const top = free(best, 2), rarely = rows([...free(rare, 4 - top.length), ...top]);
+  openModal(title, `<p>One planet day passes with every Stellar ledger, about ${LEDGER_MS / 1000} seconds. Claim a star within a minute of its planets lining up, and the contract marks its certificate for good.</p>
+    <h3>Soonest near here</h3><ul class="almanac">${rows(free(soon, 5))}</ul>${rarely ? `<h3>Rare: four or more, in the next 12 hours</h3><ul class="almanac">${rarely}</ul>` : ""}
+    <p class="note">Nobody has claimed these yet. The contract works out every orbit itself, so there is nothing to fake.</p>`);
+  tickAlignment();
 }
 
 /** A link to a name's star (#name=…) or a star's certificate (#cert=x,y). */
@@ -945,7 +1011,7 @@ async function walletClick() {
     <div class="log__actions"><button class="log__link" data-act="bring">Bring an account from another device</button></div>`);
   openModal("Your guest account", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p>
     <p class="note">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>
-    <div class="log__actions"><button class="log__link" data-act="carry">Use it on another device</button><button class="log__link" data-act="bring">Bring one here</button></div>`);
+    <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="carry">Use it on another device</button><button class="log__link" data-act="bring">Bring one here</button></div>`);
   const say = (html: string) => modal.open && document.getElementById("mine") && ($("mine").innerHTML = html);
   try {
     const p: Pilot = await (await chain()).pilot(me);
@@ -987,6 +1053,7 @@ function howModal() {
     <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once.</p>
     <p><b>Come back.</b> Every day one star is hidden for the whole world to find, in six jumps. <a class="log__link" href="#/daily">Play the Daily Star</a></p>
     <p><b>Look up.</b> Every shooting star is a real transaction on Stellar, seconds old. A long golden one is somebody claiming a star in Yonder.</p>
+    <p><b>Catch an alignment.</b> Planets move one day with every ledger. Claim a star as three or more of its planets line up, and its certificate is marked for good.</p>
     <p class="note">It all runs on ${NETWORK.name}, where money is free and has no value.</p>
     <div class="log__actions"><a class="contact-button" href="#/organise">Host a star hunt</a><button class="log__link" data-act="joinhunt">Join a hunt</button>${tiltNeedsAsking() ? `<button class="log__link" data-act="tilt">Tilt to look around</button>` : ""}</div>`);
 }
@@ -1109,6 +1176,8 @@ function onAct(act: string, at?: string, el?: HTMLElement) {
   if (act === "claim") return void claim();
   if (act === "relight") return void relight();
   if (act === "joinhunt") return joinModal();
+  if (act === "almanac") return void almanacModal();
+  if (act === "dedicate") return void dedicateModal(cosmos.systemAt(...(at!.split(",").map(Number) as [number, number]))!);
   if (act === "carry") return void carryModal();
   if (act === "bring") return bringModal();
   if (act === "copykey") return void navigator.clipboard.writeText(carried()).then(() => (el!.textContent = "Copied"), () => (el!.textContent = "This browser would not copy it"));
@@ -1243,18 +1312,18 @@ function bindJourney() {
 /** Back to the title, from anywhere. */
 const home = () => (history.replaceState(null, "", location.pathname + location.search), location.reload());
 
-const HUNT = /^#\/(play|organise|run|screen|daily)(?:\/(\d{1,9}))?$/;
+const HUNT = /^#\/(?:(play|organise|run|screen|daily)(?:\/(\d{1,9}))?|(sky)(?:\/(G[A-Z2-7]{55}))?)$/;
 /** A hunt's pages take the stage instead of the journey. */
-async function hunt(page: string, id: number) {
+async function hunt(page: string, id: number | string) {
   document.body.classList.add("hunting", `hunting--${page}`);
   if (page === "play" && localStorage.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
-  const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily) };
+  const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily), sky: () => import("./sky.ts").then((m) => m.sky) };
   const root = $("hunt"), status = $("status"), slow = setTimeout(() => (status.textContent = "Stellar is slow. Still trying"), PATIENCE);
-  status.textContent = page === "daily" ? "Hiding today's star" : "Finding the hunt";
+  status.textContent = page === "daily" ? "Hiding today's star" : page === "sky" ? "Joining the stars" : "Finding the hunt";
   try {
     const [show, c] = await Promise.all([pages[page as keyof typeof pages](), openChain(cosmos)]);
     if (c.rehearsal) document.body.classList.add("rehearsing");
-    await show(root, new Helm(stage, c.chain, cosmos), id);
+    await show(root, new Helm(stage, c.chain, cosmos), id as never);
   } catch (e) {
     $("opening").classList.add("opening--ready", "opening--gone");
     root.innerHTML = `<div class="sheet"><p class="err" role="alert">${esc(friendly(e))}</p><div class="row"><button class="contact-button" id="again">Try again</button><button class="log__link" id="leave">Yonder</button></div></div>`;
@@ -1268,7 +1337,7 @@ async function hunt(page: string, id: number) {
 async function boot() {
   const brought = location.hash.match(/^#\/carry\/(S[A-Z2-7]{55})$/)?.[1];
   if (brought) history.replaceState(null, "", location.pathname + location.search); // a key has no business in the address bar
-  const route = location.hash.match(HUNT);
+  const found = location.hash.match(HUNT), route = found && ([found[0], found[1] ?? found[3], found[2] ?? found[4]] as const);
   if (route) document.body.classList.add("hunting");
   // between the journey and a hunt, or from one hunt to another, start afresh: only links within the journey open in place
   addEventListener("hashchange", () => (route || HUNT.test(location.hash) || location.hash.startsWith("#/carry/") ? location.reload() : linked()));
@@ -1295,11 +1364,13 @@ async function boot() {
   tilt(stage);
   tickSim();
   // A room full of phones shares one address, and Stellar limits questions by address: there, only the big screen asks.
-  if (!route || route[1] === "daily" || route[1] === "screen") pulse(NETWORK, CONTRACT, (b, sec) => {
+  if (!route || ["daily", "screen", "sky"].includes(route[1])) pulse(NETWORK, CONTRACT, (b, sec) => {
     stage.meteors.fall(b.transactions, b.claims, sec);
     $("skyNote").hidden = false;
   });
+  setInterval(tickAlignment, 500);
   const today = dayAt(clock.unix());
+  if (route?.[1] === "sky") return hunt("sky", route[2] ?? "");
   if (route) return hunt(route[1], route[1] === "daily" ? Math.min(Number(route[2]) || today, today) : Number(route[2]));
 
   buildJourney();
@@ -1308,6 +1379,7 @@ async function boot() {
   $("dailyLink").textContent = finished(daybook()[today]) ? `Daily Star ${today}, played` : `Play Daily Star ${today}`;
   $("olRoll").onclick = () => (tick(), (target = randomTarget()), showTarget());
   void latestDiscovery();
+  $("skyLink").hidden = !hasGuest();
   updateWallet();
   updateJourney();
   $("opening").classList.add("opening--ready");

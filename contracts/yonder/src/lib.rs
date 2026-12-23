@@ -8,6 +8,8 @@
 //!   finds the star is paid straight away; what nobody wins goes back.
 //! - **Certificates.** Every claim is also a non-fungible token (SEP-50) that
 //!   cannot be moved. The contract draws its picture, so nothing is hosted.
+//! - **Alignments.** Planets move with Stellar's ledgers. A star claimed as its
+//!   planets line up has that on its certificate for good.
 //!
 //! There is no owner and no admin: nobody can change a claim or touch a prize.
 #![no_std]
@@ -19,10 +21,11 @@ mod star;
 mod store;
 #[cfg(test)]
 mod test;
+mod words;
 
 pub use error::Error;
 pub use hunt::{Hint, Hunt, NewHunt, Place, Player};
-pub use star::{Claim, Pilot, PlanetInfo, StarInfo};
+pub use star::{Claim, Discovery, Pilot, PlanetInfo, StarInfo};
 
 use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env, String, Vec};
 
@@ -55,6 +58,24 @@ impl Yonder {
     /// How many stars and points a pilot has.
     pub fn pilot(env: Env, pilot: Address) -> Pilot {
         star::pilot(&env, &pilot)
+    }
+
+    /// The stars a pilot has claimed, newest first. `from` is where to start: the
+    /// latest if empty, or the last one's `claim.before` for the next page.
+    pub fn sky(env: Env, pilot: Address, from: Option<u64>, limit: u32) -> Vec<Discovery> {
+        star::sky(&env, &pilot, from, limit)
+    }
+
+    /// How many planets of the star at `(x, y)` were in line for a claim made at
+    /// `ledger`: 3 or more, or 0. Works for the past and the future alike.
+    pub fn aligned(x: i32, y: i32, ledger: u32) -> u32 {
+        star::aligned(x, y, ledger)
+    }
+
+    /// Dedicates a star to someone, once and for good. Only its discoverer can.
+    /// Everyone can read it.
+    pub fn dedicate(env: Env, pilot: Address, x: i32, y: i32, to: String) -> Result<(), Error> {
+        star::dedicate(&env, pilot, x, y, to)
     }
 
     // --- Certificates (SEP-50) -----------------------------------------------

@@ -38,6 +38,7 @@ test("beacons come back in the order asked, with gaps for unclaimed and archived
       entries: [{ key: keys[1], liveUntilLedgerSeq: 100 + LEDGERS_PER_DAY }, { key: keys[2], liveUntilLedgerSeq: 99 }],
     }),
   } as unknown as rpc.Server;
+  assert.deepEqual(await readBeacons({} as rpc.Server, CONTRACT, []), []); // a pilot with no stars yet: nothing is asked
   const [none, lit, archived] = await readBeacons(server, CONTRACT, stars);
   assert.deepEqual([none, lit?.daysLeft, archived], [null, 1, null]);
 });

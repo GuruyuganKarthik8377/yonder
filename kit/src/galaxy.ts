@@ -55,6 +55,12 @@ export interface StarPoint {
   cls: number;
 }
 
+export interface Alignment {
+  ledger: number;
+  /** How many planets are in line. */
+  planets: number;
+}
+
 /** In the order of the Rust enum. */
 export const PLANET_TYPES = [
   "Molten", "Barren", "Greenhouse", "Desert", "Terran", "Ocean", "Frozen", "GasGiant", "IceGiant", "Dwarf",
@@ -71,6 +77,8 @@ interface Exports {
   system(x: number, y: number): number;
   row(x0: number, y: number, width: number): number;
   angle(x: number, y: number, i: number, ledger: number): number;
+  next_in_line(x: number, y: number, from: number, span: number, least: number): number;
+  alignment(x: number, y: number, ledger: number): number;
   label(list: number, i: number): number;
 }
 
@@ -142,7 +150,24 @@ export class Galaxy {
   planetAngle(x: number, y: number, i: number, ledger: number): number {
     return Math.max(0, this.#wasm.angle(x, y, i, ledger));
   }
+
+  /** The next time that `least` or more of a star's planets are in line, looking
+   *  `span` ledgers ahead from a whole ledger; null if they are not. */
+  nextAlignment({ x, y }: { x: number; y: number }, from: number, span: number, least = 3): Alignment | null {
+    const [ledger, planets] = this.#read(this.#wasm.next_in_line(x, y, from, span, least));
+    return ledger === undefined ? null : { ledger, planets };
+  }
+
+  /** How many planets were in line for a claim made at a ledger; 0 for none. The
+   *  contract marks certificates by the same rule. */
+  alignment({ x, y }: { x: number; y: number }, ledger: number): number {
+    return this.#wasm.alignment(x, y, ledger);
+  }
 }
+
+/** The ledgers an alignment counts for, starting with its own: ALIGNED_FOR in
+ *  crates/cosmos. */
+export const ALIGNED_FOR = 12;
 
 /** The token id of a star's certificate: the contract's token_id(). */
 export const certificateId = (x: number, y: number): bigint => BigInt(y + MAX_COORD) * BigInt(2 * MAX_COORD + 1) + BigInt(x + MAX_COORD);

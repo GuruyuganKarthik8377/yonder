@@ -49,6 +49,7 @@ export class Sea {
   drifting = false;
 
   #centre: Place;
+  #deep: number;
   #camera: THREE.PerspectiveCamera;
   #canvas: HTMLCanvasElement;
   #labels: HTMLElement;
@@ -71,7 +72,8 @@ export class Sea {
   /** The stars being kept in view, until something else moves it. */
   #framed: { stars: Place[]; margin: number } | null = null;
 
-  constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement, pix: { value: number }, labels: HTMLElement, { stars, centre, around }: Patch) {
+  constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement, pix: { value: number }, labels: HTMLElement, { stars, centre, around, flat }: Patch) {
+    this.#deep = flat ? 4 : 36;
     this.#camera = camera;
     this.#canvas = canvas;
     this.#pix = pix;
@@ -209,7 +211,7 @@ export class Sea {
   }
 
   #at(s: Place) {
-    return new THREE.Vector3(s.x - this.#centre.x, s.y - this.#centre.y, (depth(s.x, s.y) - 0.5) * 36);
+    return new THREE.Vector3(s.x - this.#centre.x, s.y - this.#centre.y, (depth(s.x, s.y) - 0.5) * this.#deep);
   }
 
   /** The camera leans back as it pulls out, until the heart of the galaxy rises over the stars. */

@@ -107,6 +107,30 @@ pub extern "C" fn angle(x: i32, y: i32, i: i32, ledger: u32) -> i32 {
         .map_or(-1, |p| p.angle_at(ledger) as i32)
 }
 
+/// Finds the first ledger from `from` on, within `span` of them, with at least
+/// `least` planets in line. Writes the ledger and the number of planets, and
+/// returns the count of numbers: 0 if there is none.
+#[no_mangle]
+pub extern "C" fn next_in_line(x: i32, y: i32, from: u32, span: u32, least: u32) -> i32 {
+    let found = system_at(x, y).and_then(|s| {
+        (from..from.saturating_add(span))
+            .map(|ledger| (ledger, s.in_line(ledger)))
+            .find(|(_, planets)| *planets > 0 && *planets >= least as usize)
+    });
+    fill(|put| {
+        if let Some((ledger, planets)) = found {
+            put(ledger.into());
+            put(planets as i64);
+        }
+    })
+}
+
+/// How many planets were in line for a claim made at `ledger`, or 0.
+#[no_mangle]
+pub extern "C" fn alignment(x: i32, y: i32, ledger: u32) -> i32 {
+    system_at(x, y).map_or(0, |s| s.alignment(ledger) as i32)
+}
+
 /// Writes a label as character codes and returns the count. `list` is 0 for
 /// class letters, 1 for class descriptions, 2 for class colours, 3 for planet
 /// descriptions, 4 for planet colours and 5 for class rarities.

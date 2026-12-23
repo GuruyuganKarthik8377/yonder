@@ -174,3 +174,16 @@ body:has(.hunt.unveiling) .vignette { opacity: 0; }
 .hunt.lost .tally::after { content: " · Stellar is not answering, still trying"; color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) { :is(.hunt, #tags) *, .contact-button.busy { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; } }
+
+/* ---------- a pilot's sky ---------- */
+.mystars, .almanac { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.mystars button, .almanac button { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 40px; padding: 8px 6px; color: var(--text); font: 400 15px/1.4 var(--para); text-align: left; border-bottom: 1px solid var(--hair); }
+.mystars button:hover, .almanac button:hover { background: rgba(255, 220, 170, 0.08); }
+.mystars i, .almanac i { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.mystars b, .almanac b { font-weight: 400; }
+.mystars span, .almanac span { margin-left: auto; opacity: 0.7; font-size: 13px; text-align: right; }
+.almanac time { min-width: 4.2em; color: #ffcf6a; font-variant-numeric: tabular-nums; text-align: right; }
+.dedicate { display: grid; gap: 12px; margin-top: 12px; }
+.dedicate .dedicated { margin: 0; color: #ffcf6a; font-size: 17px; }
+.almanac + .note { margin-top: 16px; }
+#modalBody h3 { margin: 20px 0 4px; color: #ffcf6a; font: 400 15px/1.4 var(--para); }

@@ -26,6 +26,7 @@ use soroban_sdk::{
 use crate::error::Error;
 use crate::star;
 use crate::store::{self, Key};
+use crate::words::{fits, plain};
 
 const MAX_PLACES: u32 = 1000;
 /// Their addresses share one record, which Stellar limits to 64 KiB.
@@ -36,6 +37,14 @@ const MAX_CLUE: u32 = 280;
 const MAX_NICKNAME: u32 = 20;
 const MAX_HINT: u32 = 140;
 const MAX_HINTS: u32 = 10;
+
+/// Where an organiser says the star was. Check it against the hunt's lock.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+}
 
 /// What an organiser chooses.
 #[contracttype]
@@ -79,14 +88,6 @@ pub struct Hunt {
 pub struct Hint {
     pub at: u64,
     pub text: String,
-}
-
-/// Where an organiser says the star was. Check it against the hunt's lock.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Place {
-    pub x: i32,
-    pub y: i32,
 }
 
 #[contracttype]
@@ -198,7 +199,7 @@ pub fn join(env: &Env, id: u32, player: Address, nickname: String) -> Result<(),
     if hunt.players >= MAX_PLAYERS {
         return Err(Error::HuntFull);
     }
-    if !plain(&nickname) {
+    if !plain(&nickname, MAX_NICKNAME, b"-_") {
         return Err(Error::BadText);
     }
     if star::pilot(env, &player).stars < hunt.rules.min_stars {
@@ -368,21 +369,4 @@ fn pay(env: &Env, token: &Address, from: &Address, to: &Address, amount: i128) {
     if amount > 0 {
         TokenClient::new(env, token).transfer(from, to, &amount);
     }
-}
-
-fn fits(text: &String, max: u32) -> bool {
-    (1..=max).contains(&text.len())
-}
-
-/// Nicknames are letters, digits, spaces, dashes and underscores.
-fn plain(nickname: &String) -> bool {
-    if !fits(nickname, MAX_NICKNAME) {
-        return false;
-    }
-    let mut buf = [0u8; MAX_NICKNAME as usize];
-    let text = &mut buf[..nickname.len() as usize];
-    nickname.copy_into_slice(text);
-    text.iter()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'-' | b'_'))
-        && text.iter().any(|b| b.is_ascii_alphanumeric())
 }

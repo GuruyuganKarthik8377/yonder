@@ -9,9 +9,9 @@ export const NETWORK = {
   explorer: "https://stellar.expert/explorer/testnet",
 };
 
-/** The deployed contract: a TEST COPY from 22 Dec 2026, until the final one.
+/** The deployed contract: a TEST COPY from 23 Dec 2026, until the final one.
  *  `VITE_CONTRACT` replaces it. */
-export const CONTRACT: string = import.meta.env?.VITE_CONTRACT ?? "CBNJZCJAME7LUHRTBALPU3DFDP5BBCRAEOQBJUZ2WALJPTQQFPMWR7VL";
+export const CONTRACT: string = import.meta.env?.VITE_CONTRACT ?? "CAZIC2VPWSFYFHLYD5SDGFDI5ABBCJGAS3CXQWBGMR7PNKR2JTKX3TE4";
 
 /** One XLM, in the contract's smallest unit. */
 export const XLM = 10_000_000n;

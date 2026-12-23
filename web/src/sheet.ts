@@ -76,10 +76,15 @@ export class Certificate {
     this.#chain = chain;
   }
 
-  of(s: System): HTMLElement {
+  /** Has it drawn afresh next time. */
+  forget() {
+    this.#shown = "";
+  }
+
+  of(s: System, mine = true): HTMLElement {
     if (this.#shown === spot(s)) return this.#el;
     this.#shown = spot(s);
-    this.#el.replaceChildren(h("p.small", {}, "Your certificate, drawn by the contract. It can never be sold or moved."));
+    this.#el.replaceChildren(h("p.small", {}, `${mine ? "Your certificate, drawn" : "Its certificate, drawn"} by the contract. It can never be sold or moved.`));
     void this.#chain.certificate(s).then((src) => src && this.#el.prepend(floating(src, `Certificate of discovery for ${s.name}`, s.star.color)), () => (this.#shown = ""));
     return this.#el;
   }
@@ -88,10 +93,10 @@ export class Certificate {
 const COLOURS = ["Blue giant", "Blue-white", "White", "Yellow-white", "Yellow dwarf", "Orange dwarf", "Red dwarf"];
 /** The colours of stars from hottest to coolest: to choose one, or only to show
  *  which are still possible. */
-export function colours(galaxy: Galaxy, { possible, chosen, pick }: { possible?: Set<number>; chosen?: number; pick?: (cls: number) => void }) {
+export function colours(galaxy: Galaxy, { possible, missing = "ruled out", chosen, pick }: { possible?: Set<number>; missing?: string; chosen?: number; pick?: (cls: number) => void }) {
   const dots = COLOURS.map((name, cls) => {
     const out = possible && !possible.has(cls), color = galaxy.colors[cls];
-    const props = { title: name, ariaLabel: out ? `${name}, ruled out` : name, className: `dot${out ? " out" : ""}${chosen === cls ? " on" : ""}`, style: `--dot:${color}` };
+    const props = { title: name, ariaLabel: out ? `${name}, ${missing}` : name, className: `dot${out ? " out" : ""}${chosen === cls ? " on" : ""}`, style: `--dot:${color}` };
     return pick ? h("button", { ...props, ariaPressed: String(chosen === cls), onclick: () => pick(cls) }) : h("span", { ...props, role: "img" });
   });
   return h("div.colours", {}, h("div", {}, ...dots), h("p.small", {}, h("span", {}, "Hottest"), chosen !== undefined && h("b", {}, COLOURS[chosen]), h("span", {}, "Coolest")));

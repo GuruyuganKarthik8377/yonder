@@ -13,7 +13,8 @@ pub enum Error {
     NoHunt = 3,
     /// The prize is negative or too large, or there are 0 or too many places.
     BadPrize = 4,
-    /// A text is empty or too long, or a nickname has unusual characters.
+    /// A text is empty or too long, or a nickname or a dedication has unusual
+    /// characters.
     BadText = 5,
     /// A hunt must end in the future, and within 30 days.
     BadEnd = 6,
@@ -41,4 +42,8 @@ pub enum Error {
     TooManyHints = 17,
     /// A hunt has room for 1000 players.
     HuntFull = 18,
+    /// Only its discoverer can dedicate a star.
+    NotYours = 19,
+    /// A star is dedicated once.
+    AlreadyDedicated = 20,
 }

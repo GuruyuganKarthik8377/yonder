@@ -2,10 +2,10 @@
 // transactions signed in this browser.
 import { Account, Address, Asset, BASE_FEE, Contract, nativeToScVal, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { Keypair, Transaction } from "@stellar/stellar-sdk";
-import { beaconAt, claimKey, LEDGERS_PER_DAY, recordKey, relight } from "yonder-kit/beacon";
+import { beaconAt, claimKey, LEDGERS_PER_DAY, readBeacons, recordKey, relight } from "yonder-kit/beacon";
 import { certificateId } from "yonder-kit/galaxy";
 import { Refusal, spot } from "./chain.ts";
-import type { Chain, Discovery, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import type { Chain, Claimed, Discovery, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 import type { NETWORK } from "./config.ts";
 import type { Told } from "./proof.ts";
 
@@ -22,6 +22,10 @@ const MAX_FEE = 4_290_000_000;
 const EVENT_SPAN = 10_000;
 /** Players per request: each has two records, and Stellar answers for 200. */
 const PAGE = 100;
+/** Stars per question about a sky: PAGE in the contract. */
+const SKY_PAGE = 50;
+/** The most a sky shows. */
+const MOST_STARS = 500;
 /** Room for about 90 more people in a hunt's crew list. */
 const SPARE_BYTES = 4096;
 /** In stroops; Stellar gives back what storage does not use. */
@@ -82,7 +86,21 @@ export class Stellar implements Chain {
     const { entries, latestLedger } = await this.#server.getLedgerEntries(claimKey(this.contract, star.x, star.y));
     if (!entries.length) return null;
     const c = scValToNative(contractValue(entries[0].val)), until = entries[0].liveUntilLedgerSeq;
-    return { pilot: c.pilot, ledger: c.ledger, points: c.points, beacon: until ? beaconAt(until, latestLedger) : null };
+    return { pilot: c.pilot, ledger: c.ledger, points: c.points, beacon: until ? beaconAt(until, latestLedger) : null, dedicatedTo: c.dedicated_to ?? null };
+  }
+
+  async sky(address: string): Promise<Claimed[]> {
+    const found: Claimed[] = [];
+    for (let from: xdr.ScVal = ScVal.scvVoid(); found.length < MOST_STARS; ) {
+      const page = await this.#ask<any[]>("sky", who(address), from, u32(SKY_PAGE));
+      if (!page) throw new Error("the contract did not list the stars");
+      const beacons = await readBeacons(this.#server, this.contract, page);
+      found.push(...page.map(({ x, y, claim: c }, i) => ({ x, y, ledger: c.ledger, points: c.points, beacon: beacons[i], dedicatedTo: c.dedicated_to ?? null })));
+      const before = page.at(-1)?.claim.before;
+      if (page.length < SKY_PAGE || before == null) break;
+      from = nativeToScVal(BigInt(before), { type: "u64" });
+    }
+    return found;
   }
 
   async pilot(address: string): Promise<Pilot> {
@@ -152,6 +170,7 @@ export class Stellar implements Chain {
 
   join = (player: Keypair, hunt: number, nickname: string) => this.#send(player, "join", u32(hunt), who(player.publicKey()), text(nickname));
   claim = (pilot: Keypair, star: Place) => this.#send(pilot, "claim", who(pilot.publicKey()), i32(star.x), i32(star.y));
+  dedicate = (pilot: Keypair, star: Place, to: string) => this.#send(pilot, "dedicate", who(pilot.publicKey()), i32(star.x), i32(star.y), text(to));
   hint = (organiser: Keypair, hunt: number, hint: string) => this.#send(organiser, "hint", u32(hunt), text(hint));
   reveal = (organiser: Keypair, hunt: number, star: Place) => this.#send(organiser, "reveal", u32(hunt), i32(star.x), i32(star.y));
   refund = (caller: Keypair, hunt: number) => this.#send(caller, "refund", u32(hunt));

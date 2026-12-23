@@ -11,7 +11,7 @@ with no wallet to install and nothing to buy.
 
 **Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
 contract is on Stellar's test network
-([CBNJZCJA...](https://stellar.expert/explorer/testnet/contract/CBNJZCJAME7LUHRTBALPU3DFDP5BBCRAEOQBJUZ2WALJPTQQFPMWR7VL)),
+([CAZIC2VP...](https://stellar.expert/explorer/testnet/contract/CAZIC2VPWSFYFHLYD5SDGFDI5ABBCJGAS3CXQWBGMR7PNKR2JTKX3TE4)),
 and the site plays whole hunts on it. The final copy is not deployed yet.
 
 ## What works today
@@ -29,11 +29,18 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
     cannot be sold or moved. The contract draws the picture from the star's own colours and
     planets, so no image is hosted anywhere. Its frame shows how rare the star is, from Common to
     Legendary: about 1 star in 100,000.
+  - **Alignments.** Planets move one day with every ledger. Claim a star within a minute of three or
+    more of its planets lining up, and the certificate is marked for good. The contract works the
+    orbits out from the ledger the claim landed in, so nobody can ask for the mark.
+  - **Dedications.** A discoverer can dedicate a star to someone, once. The words go on the
+    certificate and cannot be changed.
+  - **A pilot's sky.** Each claim names the one before it, so `sky(pilot)` lists all their stars
+    without storing a list.
 
 ![A sample certificate, drawn by the contract](docs/certificate.svg)
 
 - **The website's half** (`kit`), for a page to build on:
-  - **One galaxy, two places.** `galaxy.wasm` is the same Rust crate the contract runs, in 9 KB,
+  - **One galaxy, two places.** `galaxy.wasm` is the same Rust crate the contract runs, in 11 KB,
     so the page and the chain cannot disagree about a star.
   - **Beacons.** A claimed star shines as brightly as its record on Stellar has life left. The
     number is Stellar's own. Anyone can relight any star, because Stellar lets anyone renew any
@@ -46,6 +53,11 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
   - **Stellar's own sky.** Every shooting star is a real transaction on Stellar, seconds after it
     was made. A long golden one is somebody claiming a star in Yonder. The page asks how many each
     new ledger held, and spreads them over the seconds until it asks again.
+  - **Catch an alignment.** A list of what lines up soon nearby, counted down in Stellar ledgers. At
+    the star, a golden line joins the planets while the moment lasts.
+  - **Your sky.** Every star you have claimed, joined in the order you claimed them, on a page
+    anyone can visit. The directions between stars are true. The distances are not: far ones are
+    drawn in, so that a star next door and one across the galaxy fit in one picture.
   - **Hunt**, on a phone. Join with a nickname, claim a home star, then match the clue until only
     the stars that fit are lit. Fly from one to the next and search until one opens.
   - **The Daily Star.** One hidden star a day, the same for everybody, and six jumps to find it.
@@ -73,6 +85,8 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
 | A star claimed: its beacon fires only once Stellar has saved it | A hidden star found, and the prize paid |
 | <img src="docs/screens/daily-sky.jpg" width="300" alt="The Daily Star after one jump"> | <img src="docs/screens/daily-signal.jpg" width="300" alt="What a jump tells you"> |
 | The Daily Star after one jump: it is between the two circles | What a jump tells you |
+
+![A pilot's sky: seven claimed stars joined in order](docs/screens/my-sky.jpg)
 
 The names in these pictures are test accounts we made, not real players.
 
@@ -157,7 +171,7 @@ scripted accounts, not people.
 Nearly all of a transaction's cost is rent for storing its records, paid up front. On 22 December
 2026 the test network's rent was thousands of times the public network's, because it held more data
 than its target. That day a join cost 80 test XLM, a claim 77 and opening a hunt 140, out of the
-10,000 a guest is given. On the public network a join or a claim should cost well under 1 XLM. That is
+10,000 a guest is given. A day later a join, a claim and opening a hunt each cost under 0.1. On the public network a join or a claim should cost well under 1 XLM. That is
 worked out from the network's settings, not measured.
 
 ## Your account

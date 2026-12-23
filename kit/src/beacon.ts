@@ -42,6 +42,7 @@ export const claimKey = (contract: string, x: number, y: number) => recordKey(co
 /** Reads beacons in one request, in the order given; null for a star nobody has
  *  claimed, or whose record is archived. At most 200 stars. */
 export async function readBeacons(server: rpc.Server, contract: string, stars: { x: number; y: number }[]): Promise<(Beacon | null)[]> {
+  if (!stars.length) return []; // the network refuses an empty question
   const keys = stars.map((s) => claimKey(contract, s.x, s.y));
   const { entries, latestLedger } = await server.getLedgerEntries(...keys);
   const until = new Map(entries.map((e) => [e.key.toXDR("base64"), e.liveUntilLedgerSeq ?? 0]));

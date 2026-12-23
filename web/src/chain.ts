@@ -57,7 +57,12 @@ export interface Discovery {
   ledger: number;
   points: number;
   beacon: Beacon | null;
+  /** In the discoverer's words; null if they have not dedicated it. */
+  dedicatedTo: string | null;
 }
+
+/** One star in a pilot's sky. */
+export interface Claimed extends Place, Omit<Discovery, "pilot"> {}
 
 export interface Pilot {
   stars: number;
@@ -88,6 +93,8 @@ export interface Chain {
   /** Who discovered a star; null while nobody has. */
   discovery(star: Place): Promise<Discovery | null>;
   pilot(address: string): Promise<Pilot>;
+  /** Every star a pilot has claimed, newest first. */
+  sky(address: string): Promise<Claimed[]>;
   /** Claims Stellar has announced in the last few days, newest first. It forgets
    *  announcements after a week, but never the claims themselves. */
   news(days: number): Promise<News[]>;
@@ -100,6 +107,8 @@ export interface Chain {
   createHunt(organiser: Keypair, rules: Rules): Promise<Receipt & { id: number }>;
   join(player: Keypair, hunt: number, nickname: string): Promise<Receipt>;
   claim(pilot: Keypair, star: Place): Promise<Receipt>;
+  /** Dedicates a star to someone, once and for good. Only its discoverer can. */
+  dedicate(pilot: Keypair, star: Place, to: string): Promise<Receipt>;
   /** Gives a star's record its full life on Stellar again. Anyone may. */
   relight(payer: Keypair, star: Place): Promise<Receipt>;
   solve(player: Keypair, hunt: number, signature: Uint8Array): Promise<Receipt & { place: number }>;
@@ -118,7 +127,7 @@ export const REFUSALS: Record<number, string> = {
   2: "Someone claimed this star just before you. Pick another.",
   3: "This hunt does not exist. Check the link.",
   4: "The prize or the number of winners is not allowed.",
-  5: "Use letters, numbers, spaces and dashes only, and keep it short.",
+  5: "Use English letters, numbers, spaces and dashes only, and keep it short.",
   6: "A hunt must end in the future, within 30 days.",
   7: "This hunt has ended.",
   8: "This hunt is still running.",
@@ -132,6 +141,8 @@ export const REFUSALS: Record<number, string> = {
   16: "This hunt is for players with more certificates. Claim more stars first.",
   17: "This hunt has no room for more hints.",
   18: "This hunt is full.",
+  19: "Only its discoverer can dedicate a star.",
+  20: "This star is already dedicated.",
 };
 
 /** An error whose message is fit to show as it is. */

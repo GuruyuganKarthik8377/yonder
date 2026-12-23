@@ -1,5 +1,7 @@
 extern crate std;
 
+use std::string::ToString;
+
 use ed25519_dalek::{Signer, SigningKey};
 use soroban_sdk::testutils::{storage::Persistent as _, Address as _, Events as _, Ledger as _};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
@@ -165,7 +167,6 @@ fn empty_space_cannot_be_claimed() {
 /// Opens a certificate the way a wallet would: its JSON, and its picture.
 fn open_certificate(uri: &String) -> (serde_json::Value, std::string::String) {
     use base64::{engine::general_purpose::STANDARD, Engine};
-    use std::string::ToString;
     let decode = |uri: &str, kind: &str| {
         let data = uri.strip_prefix(&std::format!("data:{kind};base64,"));
         std::string::String::from_utf8(STANDARD.decode(data.unwrap()).unwrap()).unwrap()
@@ -240,7 +241,7 @@ fn a_certificate_cannot_be_moved() {
 #[test]
 fn every_kind_of_star_gets_a_valid_certificate() {
     let w = World::new();
-    w.env.ledger().set_sequence_number(u32::MAX - 10_000_000);
+    const START_LEDGER: u32 = u32::MAX - 10_000_000;
     let ana = Address::generate(&w.env);
     let (mut seen, mut most, mut longest) = (std::collections::BTreeSet::new(), 0, 0);
     let corner = (-1_000_000..-999_900).flat_map(|x| (-1_000_000..-999_900).map(move |y| (x, y)));
@@ -256,7 +257,13 @@ fn every_kind_of_star_gets_a_valid_certificate() {
             continue;
         }
         w.env.cost_estimate().budget().reset_unlimited();
+        // Alignments and dedications only make the text longer.
+        let line_up = (START_LEDGER..START_LEDGER + 40_000).find(|l| s.in_line(*l) > 0);
+        w.env
+            .ledger()
+            .set_sequence_number(line_up.unwrap_or(START_LEDGER));
         w.yonder.claim(&ana, &x, &y);
+        w.yonder.dedicate(&ana, &x, &y, &w.text(&"W".repeat(40)));
         let id = w.yonder.token_id(&x, &y);
         let uri = w.yonder.token_uri(&id);
         let (_, svg) = open_certificate(&uri);
@@ -273,6 +280,107 @@ fn every_kind_of_star_gets_a_valid_certificate() {
         "{} kinds, largest picture {most}, longest uri {longest}",
         seen.len()
     );
+}
+
+/// Three of Giaryy's planets line up at this ledger, and at none in the
+/// two minutes before. The website's tests use the same one.
+const ALIGNED_AT: u32 = 6_000_218;
+
+#[test]
+fn a_claim_during_an_alignment_is_marked() {
+    let w = World::new();
+    let ana = Address::generate(&w.env);
+    let (x, y) = (41213, 33836);
+    assert_eq!(w.yonder.aligned(&x, &y, &(ALIGNED_AT - 1)), 0);
+    for in_time in [0, 11] {
+        assert_eq!(w.yonder.aligned(&x, &y, &(ALIGNED_AT + in_time)), 3);
+    }
+    assert_eq!(w.yonder.aligned(&0, &0, &ALIGNED_AT), 0); // no star there
+
+    w.env.ledger().set_sequence_number(ALIGNED_AT + 11);
+    w.yonder.claim(&ana, &x, &y);
+    w.yonder.claim(&ana, &1, &3);
+    w.env.ledger().set_sequence_number(ALIGNED_AT + 5000);
+    w.yonder
+        .dedicate(&ana, &x, &y, &w.text("Amma, who loved the sky"));
+    let certificate = |x, y| open_certificate(&w.yonder.token_uri(&w.yonder.token_id(&x, &y)));
+    let (json, svg) = certificate(x, y); // the mark stays when the planets move on
+    assert!(svg.contains(">3 planets in line<"));
+    assert!(json.to_string().contains("Planets in line"));
+    assert!(!certificate(1, 3).1.contains("in line"));
+    if std::env::var_os("SAMPLE").is_some() {
+        std::fs::write("../../docs/certificate.svg", svg).unwrap(); // the README's picture
+    }
+}
+
+#[test]
+fn a_star_can_be_dedicated_once() {
+    let w = World::new();
+    let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
+    let dedicate = |who: &Address, to: &str| w.yonder.try_dedicate(who, &1, &3, &w.text(to));
+    assert_eq!(dedicate(&ana, "Amma"), Err(Ok(Error::NoCertificate)));
+    w.yonder.claim(&ana, &1, &3);
+    assert_eq!(dedicate(&ben, "Ben"), Err(Ok(Error::NotYours)));
+    let long = "x".repeat(41);
+    for bad in [
+        "",
+        "  ",
+        "!?",
+        "<b>",
+        "a\"b",
+        "a&b",
+        "a\\b",
+        "site.com",
+        "new\nline",
+        "caf\u{e9}",
+        &long,
+    ] {
+        assert_eq!(dedicate(&ana, bad), Err(Ok(Error::BadText)), "{bad:?}");
+    }
+    let words = "Amma, who's 60 today - many more to come!";
+    assert_eq!(words.len(), 41);
+    let words = &words[..40];
+    assert_eq!(dedicate(&ana, words), Ok(Ok(())));
+    assert_eq!(dedicate(&ana, "Ben"), Err(Ok(Error::AlreadyDedicated)));
+
+    let (json, svg) = open_certificate(&w.yonder.token_uri(&w.yonder.token_id(&1, &3)));
+    roxmltree::Document::parse(&svg).unwrap();
+    assert!(svg.contains(&std::format!(">Dedicated to {words}<")));
+    assert!(json.to_string().contains(words));
+    // Nothing else about the claim changed.
+    assert_eq!(w.yonder.owner_of(&w.yonder.token_id(&1, &3)), ana);
+    assert_eq!(w.yonder.pilot(&ana).stars, 1);
+}
+
+#[test]
+fn a_pilots_sky_lists_every_star() {
+    let w = World::new();
+    let (ana, ben) = (Address::generate(&w.env), Address::generate(&w.env));
+    assert_eq!(w.yonder.sky(&ana, &None, &10).len(), 0);
+    let stars: std::vec::Vec<i32> = (1..)
+        .filter(|x| cosmos::exists((*x).into(), 3))
+        .take(60)
+        .collect();
+    for x in &stars {
+        w.env.cost_estimate().budget().reset_unlimited();
+        w.yonder.claim(&ana, x, &3);
+    }
+    w.yonder.claim(&ben, &41213, &33836);
+
+    // Newest first, a page at a time.
+    let first = w.yonder.sky(&ana, &None, &u32::MAX);
+    assert_eq!(first.len(), PAGE);
+    let last = first.last().unwrap();
+    let second = w.yonder.sky(&ana, &last.claim.before, &PAGE);
+    let mut found: std::vec::Vec<i32> = first.iter().chain(second.iter()).map(|d| d.x).collect();
+    found.reverse();
+    assert_eq!(found, stars);
+    assert_eq!(second.last().unwrap().claim.before, None);
+
+    // Ben's holds only his own, and Ana's stars are not his to list.
+    assert_eq!(w.yonder.sky(&ben, &None, &10).len(), 1);
+    let hers = Some(w.yonder.token_id(&stars[0], &3));
+    assert_eq!(w.yonder.sky(&ben, &hers, &10).len(), 0);
 }
 
 // --- Hunts ---------------------------------------------------------------
@@ -547,8 +655,10 @@ fn nobody_can_act_for_someone_else() {
     let ana = w.joined(id, "Ana");
     let answer = w.sign(&w.key, id, &ana);
     let ben = Address::generate(&w.env);
+    w.yonder.claim(&ana, &21, &3);
     w.env.set_auths(&[]); // from here on nobody has signed anything
     assert!(w.yonder.try_claim(&ana, &1, &3).is_err());
+    assert!(w.yonder.try_dedicate(&ana, &21, &3, &w.text("Me")).is_err());
     assert!(w.yonder.try_join(&id, &ben, &w.text("Ben")).is_err());
     assert!(w.yonder.try_solve(&id, &ana, &answer).is_err());
     assert!(w.yonder.try_create_hunt(&w.organiser, &w.rules()).is_err());
@@ -718,6 +828,18 @@ fn cost_of_each_call() {
     used("claim");
     w.yonder.token_uri(&w.yonder.token_id(&41213, &33836));
     used("token_uri, 8 planets");
+    w.yonder.aligned(&41213, &33836, &ALIGNED_AT);
+    used("aligned, 8 planets");
+    w.yonder
+        .dedicate(&ana, &41213, &33836, &w.text(&"W".repeat(40)));
+    used("dedicate");
+    let more = (1..).filter(|x| cosmos::exists((*x).into(), 3));
+    for x in more.take(PAGE as usize) {
+        w.yonder.claim(&ana, &x, &3);
+    }
+    used("claim, with 50 stars");
+    w.yonder.sky(&ana, &None, &PAGE);
+    used("sky, a full page");
     let id = w.hunt();
     used("create_hunt");
     w.yonder.join(&id, &ana, &w.text("Ana"));

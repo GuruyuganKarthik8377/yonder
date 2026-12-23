@@ -1,9 +1,13 @@
 use cosmos::Class;
 use soroban_sdk::{contractevent, contracttype, Address, Env, String, Vec};
 
-use crate::certificate;
+use crate::certificate::{self, Found};
 use crate::error::Error;
 use crate::store::{self, Key};
+use crate::words;
+use crate::PAGE;
+
+const MAX_DEDICATION: u32 = 40;
 
 /// A star system, worked out on the spot. Distances are in thousandths of the
 /// Earth-Sun distance; mass, light and radius in thousandths of the Sun's.
@@ -50,12 +54,29 @@ pub struct PlanetInfo {
     pub habitable: bool,
 }
 
+/// A star's discovery. The planets it was made under are not here: `ledger`
+/// says where every planet was, so [`cosmos::System::alignment`] works it out.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Claim {
     pub pilot: Address,
     pub ledger: u32,
     pub points: u32,
+    /// The certificate this pilot earned before this one. Following it from star
+    /// to star lists all of them, and a claim costs the same however many there
+    /// are.
+    pub before: Option<u64>,
+    /// Who the star is dedicated to, in the discoverer's words.
+    pub dedicated_to: Option<String>,
+}
+
+/// One star in a pilot's sky.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Discovery {
+    pub x: i32,
+    pub y: i32,
+    pub claim: Claim,
 }
 
 #[contracttype]
@@ -75,6 +96,15 @@ pub struct Claimed {
     pub x: i32,
     pub y: i32,
     pub points: u32,
+}
+
+#[contractevent]
+pub struct Dedicated {
+    #[topic]
+    pub pilot: Address,
+    pub x: i32,
+    pub y: i32,
+    pub to: String,
 }
 
 pub fn system(x: i32, y: i32) -> Option<cosmos::System> {
@@ -137,14 +167,16 @@ pub fn claim(env: &Env, pilot: Address, x: i32, y: i32) -> Result<Claim, Error> 
         return Err(Error::AlreadyClaimed);
     }
     let points = points(&system(x, y).ok_or(Error::NoStar)?);
+    let mut stats = self::pilot(env, &pilot);
     let claim = Claim {
         pilot: pilot.clone(),
         ledger: env.ledger().sequence(),
         points,
+        before: latest(&stats),
+        dedicated_to: None,
     };
     store::set(env, &key, &claim);
 
-    let mut stats = self::pilot(env, &pilot);
     stats.stars += 1;
     stats.points += points;
     (stats.x, stats.y) = (x, y);
@@ -171,4 +203,47 @@ pub fn claim_of(env: &Env, x: i32, y: i32) -> Option<Claim> {
 
 pub fn pilot(env: &Env, pilot: &Address) -> Pilot {
     store::get(env, &Key::Pilot(pilot.clone())).unwrap_or_default()
+}
+
+fn latest(p: &Pilot) -> Option<u64> {
+    (p.stars > 0).then(|| certificate::id(p.x, p.y))
+}
+
+/// How many planets were in line for a claim made at `ledger`, or 0.
+pub fn aligned(x: i32, y: i32, ledger: u32) -> u32 {
+    system(x, y).map_or(0, |s| s.alignment(ledger) as u32)
+}
+
+pub fn dedicate(env: &Env, pilot: Address, x: i32, y: i32, to: String) -> Result<(), Error> {
+    pilot.require_auth();
+    let mut claim = claim_of(env, x, y).ok_or(Error::NoCertificate)?;
+    if claim.pilot != pilot {
+        return Err(Error::NotYours);
+    }
+    if claim.dedicated_to.is_some() {
+        return Err(Error::AlreadyDedicated);
+    }
+    // No marks that a picture or a data file would need to escape, and no dots,
+    // so that it cannot be a web address.
+    if !words::plain(&to, MAX_DEDICATION, b"-',!?") {
+        return Err(Error::BadText);
+    }
+    claim.dedicated_to = Some(to.clone());
+    store::set(env, &Key::Claim(x, y), &claim);
+    Dedicated { pilot, x, y, to }.publish(env);
+    Ok(())
+}
+
+pub fn sky(env: &Env, pilot: &Address, from: Option<u64>, limit: u32) -> Vec<Discovery> {
+    let mut stars = Vec::new(env);
+    let mut next = from.or_else(|| latest(&self::pilot(env, pilot)));
+    while stars.len() < limit.min(PAGE) {
+        let found = next.and_then(|id| certificate::find(env, id).ok());
+        let Some(Found { x, y, claim }) = found.filter(|f| f.claim.pilot == *pilot) else {
+            break;
+        };
+        next = claim.before;
+        stars.push_back(Discovery { x, y, claim });
+    }
+    stars
 }

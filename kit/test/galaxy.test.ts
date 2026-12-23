@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { certificateId, Galaxy, MAX_COORD } from "../src/galaxy.ts";
+import { ALIGNED_FOR, certificateId, Galaxy, MAX_COORD } from "../src/galaxy.ts";
 
 const galaxy = await Galaxy.load(readFileSync(new URL("../galaxy.wasm", import.meta.url)));
 
@@ -52,4 +52,14 @@ test("planets move with the ledger", () => {
   assert.equal(galaxy.planetAngle(1, 3, 0, 0), 222248);
   const later = galaxy.planetAngle(1, 3, 2, 60_000_000);
   assert.ok(later >= 0 && later < 360_000 && later !== galaxy.planetAngle(1, 3, 2, 60_000_001));
+});
+
+test("alignments follow the contract's rule", () => {
+  // The same ledger is in the tests of crates/cosmos and of the contract.
+  const star = { x: 41213, y: 33836 }, ledger = 6_000_218;
+  assert.deepEqual(galaxy.nextAlignment(star, ledger - 30, 100), { ledger, planets: 3 });
+  assert.equal(galaxy.nextAlignment(star, ledger - 30, 30), null);
+  assert.equal(galaxy.nextAlignment(star, ledger, 1, 4), null);
+  assert.deepEqual([-1, 0, ALIGNED_FOR - 1, ALIGNED_FOR].map((d) => galaxy.alignment(star, ledger + d)), [0, 3, 3, 0]);
+  assert.equal(galaxy.nextAlignment({ x: 0, y: 0 }, ledger, 100), null);
 });

@@ -256,6 +256,9 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .log__hall .log__list li + li { margin-top: 0.4em; }
 .log__hall .log__list li:not(:first-child) .k { display: inline; }
 .err { color: var(--accent); }
+.aligned:empty { display: none; }
+.aligned b { color: #ffcf6a; font-weight: 400; font-variant-numeric: tabular-nums; }
+.aligned--open { text-shadow: 0 0 18px rgba(255, 207, 106, 0.5), var(--log-shadow); }
 .pending { display: inline-flex; gap: 0.8em; align-items: center; text-transform: uppercase; letter-spacing: 0.24em; font-size: 0.85em; }
 .pending::before { content: ""; width: 0.9em; height: 0.9em; border: 1px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

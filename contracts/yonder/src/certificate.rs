@@ -20,10 +20,13 @@ pub struct Mint {
 
 /// A claimed star, as its certificate shows it.
 pub struct Found {
-    x: i32,
-    y: i32,
+    pub x: i32,
+    pub y: i32,
     pub claim: Claim,
 }
+
+/// Gold, for an alignment.
+const GOLD: &str = "#ffd479";
 
 /// The width of the galaxy, in cells.
 const SIDE: u64 = 2 * cosmos::MAX_COORD as u64 + 1;
@@ -59,8 +62,8 @@ pub fn uri(env: &Env, id: u64) -> Result<String, Error> {
     Ok(String::from_bytes(env, uri.bytes()))
 }
 
-/// SEP-50's metadata. No text here comes from a player, so nothing needs
-/// escaping.
+/// SEP-50's metadata. The only words a player chose are a dedication's, and it
+/// cannot hold a mark that needs escaping.
 fn describe<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System, svg: &[u8]) {
     let class = s.star.class;
     out.str(r#"{"name":""#)
@@ -92,6 +95,17 @@ fn describe<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System
             .num(value)
             .str("}");
     }
+    let aligned = s.alignment(found.claim.ledger);
+    if aligned > 0 {
+        out.str(r#",{"trait_type":"Planets in line","value":"#)
+            .num(aligned as i64)
+            .str("}");
+    }
+    if let Some(to) = &found.claim.dedicated_to {
+        out.str(r#",{"trait_type":"Dedicated to","value":""#)
+            .words(to)
+            .str(r#""}"#);
+    }
     out.str("]}");
 }
 
@@ -105,6 +119,23 @@ fn draw<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System) {
         .str("<rect x='12' y='12' width='616' height='376' rx='8' fill='none' stroke='")
         .str(frame)
         .str("'/>");
+
+    let aligned = s.alignment(found.claim.ledger);
+    if aligned > 0 {
+        let mark = Line {
+            y: 42,
+            size: 13,
+            color: GOLD,
+            spacing: 2,
+        };
+        mark.open(out)
+            .num(aligned as i64)
+            .str(" planets in line</text><path d='M83 ")
+            .num(SUN_Y)
+            .str("H606' stroke='")
+            .str(GOLD)
+            .str("'/>");
+    }
 
     // Orbits and planets, evenly spaced: this is a portrait, not a map.
     out.str("<clipPath id='c'><path d='M13 13h614v210H13z'/></clipPath><g clip-path='url(#c)'>");
@@ -140,8 +171,11 @@ fn draw<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System) {
     }
     out.str("</g>");
 
+    // A dedication gets a line of its own under the name.
+    let dedicated_to = &found.claim.dedicated_to;
+    let up = if dedicated_to.is_some() { 12 } else { 0 };
     let title = Line {
-        y: 252,
+        y: 252 - up,
         size: 12,
         color: frame,
         spacing: 4,
@@ -153,14 +187,23 @@ fn draw<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System) {
         .str(s.star.class.rarity())
         .str("</text>");
     let name = Line {
-        y: 298,
+        y: 298 - up,
         size: 40,
         color: "#eef1f8",
         spacing: 3,
     };
     name.open(out).str(s.name.as_str()).str("</text>");
+    if let Some(to) = dedicated_to {
+        let line = Line {
+            y: 312,
+            size: 17,
+            color: "#ffe3bd",
+            spacing: 0,
+        };
+        line.open(out).str("Dedicated to ").words(to).str("</text>");
+    }
     let facts = Line {
-        y: 325,
+        y: 325 + up * 2 / 3,
         size: 14,
         color: "#aab3c8",
         spacing: 0,
@@ -276,6 +319,13 @@ impl<const N: usize> Text<N> {
         let mut full = [0u8; 56];
         a.to_string().copy_into_slice(&mut full);
         self.push(&full[..5]).push(b"...").push(&full[52..])
+    }
+
+    fn words(&mut self, words: &String) -> &mut Self {
+        let n = words.len() as usize;
+        words.copy_into_slice(&mut self.buf[self.len..][..n]);
+        self.len += n;
+        self
     }
 
     fn base64(&mut self, bytes: &[u8]) -> &mut Self {

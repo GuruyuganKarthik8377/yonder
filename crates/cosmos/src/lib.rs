@@ -43,6 +43,15 @@ pub const MAX_ORBIT_MAU: i64 = 1_000_000;
 /// How much in-game time passes per ledger: one day.
 pub const MILLI_DAYS_PER_LEDGER: i64 = 1000;
 
+/// Planets this close together, as seen from their star, are in line. In
+/// milli-degrees.
+pub const ALIGNED_WITHIN: i64 = 5_000;
+/// The fewest planets that make an alignment.
+pub const ALIGNED_MIN: usize = 3;
+/// How many ledgers an alignment counts for, starting with its own: about a
+/// minute, so that a claim sent during one is still in time when it lands.
+pub const ALIGNED_FOR: u32 = 12;
+
 /// The zones around a star, in milli-AU.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Zones {
@@ -81,6 +90,39 @@ impl System {
     /// systems in 10 have one.
     pub fn has_comet(&self) -> bool {
         noise(self.x, self.y, 720) % 10 < 3
+    }
+
+    /// How many planets are in line at a ledger: the most that share one side of
+    /// the star, within [`ALIGNED_WITHIN`]. 0 if that is fewer than
+    /// [`ALIGNED_MIN`].
+    pub fn in_line(&self, ledger: u32) -> usize {
+        if self.planets.len() < ALIGNED_MIN {
+            return 0;
+        }
+        let mut angles = [0; MAX_PLANETS];
+        for (angle, p) in angles.iter_mut().zip(self.planets.iter()) {
+            *angle = p.angle_at(ledger);
+        }
+        let angles = &angles[..self.planets.len()];
+        let after = |first: i64| {
+            let near = |a: &&i64| (**a - first).rem_euclid(360_000) <= ALIGNED_WITHIN;
+            angles.iter().filter(near).count()
+        };
+        let most = angles.iter().map(|first| after(*first)).max().unwrap_or(0);
+        if most < ALIGNED_MIN {
+            0
+        } else {
+            most
+        }
+    }
+
+    /// The alignment that a claim made at `ledger` was in time for: the most
+    /// planets in line during the last [`ALIGNED_FOR`] ledgers, or 0.
+    pub fn alignment(&self, ledger: u32) -> usize {
+        (ledger.saturating_sub(ALIGNED_FOR - 1)..=ledger)
+            .map(|l| self.in_line(l))
+            .max()
+            .unwrap_or(0)
     }
 
     /// The orbit of the asteroid belt, in milli-AU, for systems that have one:

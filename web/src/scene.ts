@@ -16,6 +16,10 @@ import { glareFrag, homePlanet } from "./home.ts";
 import { pacer } from "./pace.ts";
 import { paint, planetMaterial } from "./planets.ts";
 import { Sea } from "./sea.ts";
+import { ALIGNED_FOR } from "yonder-kit/galaxy";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { Patch } from "./live.ts";
 
 const CLASS_COLOR = ["#9bb0ff", "#aabfff", "#cad7ff", "#f8f7ff", "#fff4ea", "#ffd2a1", "#ffb56c"];
@@ -905,6 +909,9 @@ export class Stage {
       this.system.add(comet);
     }
 
+    this.syzygyAt = -1;
+    this.syzygy.frustumCulled = false;
+    this.system.add(this.syzygy);
     this.beacon.place(starColor, sr, this.planets.at(-1)?.r ?? 20 * WORLD);
     if (!visit) this.berth(starColor, sr, solid);
     this.galaxy.visible = false;
@@ -958,6 +965,27 @@ export class Stage {
   private orbits: THREE.LineLoop[] = [];
   /** Viewer switches for the system view; they persist across systems. */
   layers = { orbits: true, zone: true, labels: true };
+  /** A golden line from the star, where its planets last stood in line. */
+  private syzygy = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({ color: 0xffcf6a, linewidth: 2.6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  private syzygyAt = -1;
+  private alignment: number | null = null;
+  private showAlignment(height: number) {
+    const s = this.sys!, now = Math.floor(height), line = this.syzygy;
+    if (now !== this.syzygyAt) {
+      this.syzygyAt = now;
+      const planets = this.cosmos.alignment(s, now), found = planets ? this.cosmos.nextAlignment(s, now - ALIGNED_FOR + 1, ALIGNED_FOR, planets) : null;
+      this.alignment = found?.ledger ?? null;
+      if (found) {
+        const angles = s.planets.map((_, i) => this.cosmos.planetAngle(s.x, s.y, i, found.ledger)), turn = (a: number, from: number) => (a - from + 360_000) % 360_000;
+        const first = angles.find((from) => angles.filter((a) => turn(a, from) <= 5000).length === planets)!, there = angles.map((a) => turn(a, first) <= 5000);
+        const a = ((first + Math.max(...angles.filter((_, i) => there[i]).map((a) => turn(a, first))) / 2) * Math.PI) / 180_000, r = this.planets[there.lastIndexOf(true)].r * 1.08;
+        line.geometry.dispose();
+        line.geometry = new LineSegmentsGeometry().setPositions([0, 0, 0, Math.cos(a) * r, 0, -Math.sin(a) * r]);
+      }
+    }
+    line.visible = this.alignment !== null && this.mode === "system" && !this.follow;
+    if (line.visible) line.material.opacity = 0.85 - (0.6 * (height - this.alignment!)) / ALIGNED_FOR;
+  }
   setLayer(name: keyof Stage["layers"], on: boolean) {
     this.layers[name] = on;
     this.orbits.forEach((o) => (o.visible = this.layers.orbits));
@@ -1263,6 +1291,7 @@ export class Stage {
         const far = p.mesh.position.distanceTo(this.camera.position) * Math.tan((this.camera.fov * Math.PI) / 360) * 2;
         p.mesh.scale.setScalar(Math.max(1, (far * 32) / innerHeight / WORLD));
       }
+      this.showAlignment(h);
       this.turnedAt = t;
       if (this.follow) {
         this.tmp.copy(this.follow.position).sub(this.controls.target);

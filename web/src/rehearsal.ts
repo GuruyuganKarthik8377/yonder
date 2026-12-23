@@ -9,6 +9,7 @@ import type { Chain, Discovery, Hunter, Pilot, Place, Receipt, Rules, Snapshot }
 interface Saved {
   hunts: (Omit<Snapshot, "hunt"> & { hunt: Omit<Snapshot["hunt"], "lock" | "prize"> & { lock: number[]; prize: string } })[];
   claims: Record<string, string>;
+  dedications?: Record<string, string>;
   pilots: Record<string, { stars: number; home: Place }>;
 }
 type Store = Pick<Storage, "getItem" | "setItem">;
@@ -54,8 +55,12 @@ export class Rehearsal implements Chain {
   }
 
   async discovery(star: Place): Promise<Discovery | null> {
-    const pilot = this.#load().claims[spot(star)];
-    return pilot ? { pilot, ledger: 0, points: 0, beacon: null } : null;
+    const { claims, dedications } = this.#load(), pilot = claims[spot(star)];
+    return pilot ? { pilot, ledger: 0, points: 0, beacon: null, dedicatedTo: dedications?.[spot(star)] ?? null } : null;
+  }
+  async sky(address: string) {
+    const { dedications } = this.#load();
+    return (await this.news()).filter((c) => c.pilot === address).map((c) => ({ ...c, beacon: null, dedicatedTo: dedications?.[spot(c)] ?? null }));
   }
   async pilot(address: string): Promise<Pilot> {
     const p = this.#load().pilots[address];
@@ -101,6 +106,13 @@ export class Rehearsal implements Chain {
     const address = pilot.publicKey();
     s.claims[spot(star)] = address;
     s.pilots[address] = { stars: (s.pilots[address]?.stars ?? 0) + 1, home: { x: star.x, y: star.y } };
+  });
+
+  dedicate = (pilot: Keypair, star: Place, to: string) => this.#change((s) => {
+    const at = spot(star);
+    if (s.claims[at] !== pilot.publicKey()) throw new Refusal(19);
+    if (s.dedications?.[at]) throw new Refusal(20);
+    s.dedications = { ...s.dedications, [at]: to };
   });
 
   async solve(player: Keypair, id: number, signature: Uint8Array) {
