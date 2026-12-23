@@ -197,9 +197,9 @@ fn every_claim_is_a_certificate() {
     let value = |name| &traits.iter().find(|t| t["trait_type"] == name).unwrap()["value"];
     assert_eq!((value("Class"), value("X")), (&"G0".into(), &41213.into()));
     assert_eq!(value("Rarity"), "Uncommon");
-    assert!(svg.contains(">Uncommon<"));
+    assert!(svg.contains(">UNCOMMON<"));
     assert_eq!((value("Planets"), value("Points")), (&8.into(), &13.into()));
-    assert!(svg.contains("CERTIFICATE OF DISCOVERY") && svg.contains(">Giaryy<"));
+    assert!(svg.contains("CERTIFICATE OF DISCOVERY") && svg.contains(">GIARYY<"));
 
     let last = 2_000_001u64 * 2_000_001 - 1;
     assert_eq!(w.yonder.token_id(&-1_000_000, &-1_000_000), 0);
@@ -274,7 +274,7 @@ fn every_kind_of_star_gets_a_valid_certificate() {
     }
     assert!(seen.iter().any(|(class, _)| *class == cosmos::Class::O));
     let (_, svg) = open_certificate(&w.yonder.token_uri(&w.yonder.token_id(&-208, &1363)));
-    assert!(svg.contains(">Takux<") && svg.contains(">Legendary<"));
+    assert!(svg.contains(">TAKUX<") && svg.contains(">LEGENDARY<"));
     assert!(seen.len() > 30, "only {} kinds of star", seen.len());
     std::println!(
         "{} kinds, largest picture {most}, longest uri {longest}",
@@ -305,11 +305,32 @@ fn a_claim_during_an_alignment_is_marked() {
         .dedicate(&ana, &x, &y, &w.text("Amma, who loved the sky"));
     let certificate = |x, y| open_certificate(&w.yonder.token_uri(&w.yonder.token_id(&x, &y)));
     let (json, svg) = certificate(x, y); // the mark stays when the planets move on
-    assert!(svg.contains(">3 planets in line<"));
+    assert!(svg.contains(">3 PLANETS IN LINE<"));
     assert!(json.to_string().contains("Planets in line"));
-    assert!(!certificate(1, 3).1.contains("in line"));
+    assert!(!certificate(1, 3).1.contains("IN LINE"));
     if std::env::var_os("SAMPLE").is_some() {
         std::fs::write("../../docs/certificate.svg", svg).unwrap(); // the README's picture
+        std::fs::create_dir_all("../../target/samples").unwrap();
+        for (x, y) in [(1, 3), (-208, 1363), (40218, 32237), (-1_000_000, 999_996)] {
+            let _ = w.yonder.try_claim(&ana, &x, &y);
+            let path = std::format!("../../target/samples/{x},{y}.svg");
+            std::fs::write(path, certificate(x, y).1).unwrap();
+        }
+    }
+}
+
+/// The contract has no floating point, so check its turning against the real thing.
+#[test]
+fn planets_are_drawn_where_they_were() {
+    for i in 0..cosmos::MAX_PLANETS {
+        let (wide, _) = crate::certificate::along(i, 0);
+        let (_, up) = crate::certificate::along(i, 90_000);
+        for angle in (-360_000..720_000).step_by(997) {
+            let (x, y) = crate::certificate::along(i, angle);
+            let (sin, cos) = (angle as f64 / 1000.0).to_radians().sin_cos();
+            let off = (x as f64 - wide as f64 * cos).hypot(y as f64 - up as f64 * sin);
+            assert!(off < 1.3, "orbit {i} at {angle}: off by {off}");
+        }
     }
 }
 

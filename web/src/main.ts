@@ -7,12 +7,13 @@ import { patchFor, REACH } from "yonder-kit/clue";
 import { DAILY, dayAt, titleOf } from "yonder-kit/daily";
 import { points } from "yonder-kit/galaxy";
 import { initAudio, isMuted, setMuted, tick, warpSound } from "./audio.ts";
-import { pngOf } from "./certificate.ts";
+import { dressed, pngOf } from "./certificate.ts";
 import { plain as friendly, Refusal, spot } from "./chain.ts";
 import type { Chain, Discovery, News, Pilot, Place } from "./chain.ts";
 import { Clock } from "./clock.ts";
 import { CONTRACT, COORD_MAX, LEDGER_MS, NETWORK } from "./config.ts";
 import { cellOf, tidyName, type Cosmos, type Planet, type StarPoint, type System } from "./cosmos.ts";
+import { cabinet } from "./badges.ts";
 import { almanac, apart, chance, type Coming } from "./alignment.ts";
 import { finished } from "./daybook.ts";
 import { dedication } from "./dedicate.ts";
@@ -807,11 +808,11 @@ async function certificateModal(s: System, fresh = false) {
   let html: string, src: string | null = null;
   try {
     const c = await chain(), [drawn, d] = await Promise.all([c.certificate(s), c.discovery(s)]), mine = !!d && d.pilot === myAddress();
-    src = drawn;
+    src = drawn && (await dressed(drawn));
     if (fresh && !src) return; // Stellar has not caught up yet: the star's page keeps the link
     html = src
-      ? `<div id="certAt"></div><p class="note">${fresh ? "Yours for good. " : ""}The contract drew this picture itself. It is a token (SEP-50) that can never be sold or moved.</p><div class="log__links pc__links"><button class="log__link" data-act="savecert" data-at="${esc(s.name)}">Save picture</button><button class="log__link" data-act="copycert" data-at="${at}">Copy link</button>${mine && !d.dedicatedTo ? `<button class="log__link" data-act="dedicate" data-at="${at}">Dedicate it</button>` : ""}${mine ? `<a class="log__link" href="#/sky">Your sky</a>` : ""}${
-        sys === s ? "" : `<button class="log__link" data-act="warp" data-at="${at}">Visit ${esc(s.name)}</button>`}</div>`
+      ? `<div id="certAt"></div><div class="cert__acts"><button class="contact-button" data-act="savecert" data-at="${esc(s.name)}">Save picture</button><button class="contact-button" data-act="copycert" data-at="${at}">Copy link</button></div><div class="log__links pc__links">${mine && !d.dedicatedTo ? `<button class="log__link" data-act="dedicate" data-at="${at}">Dedicate it</button>` : ""}${mine ? `<a class="log__link" href="#/sky">Your sky</a>` : ""}${
+        sys === s ? "" : `<button class="log__link" data-act="warp" data-at="${at}">Visit ${esc(s.name)}</button>`}</div><p class="note">${fresh ? "Yours for good. " : ""}The contract drew this itself, planets and all, as they stood at that moment. It is a token (SEP-50) that can never be sold or moved.</p>`
       : `<p>Nobody has claimed ${esc(s.name)} yet. The first to do so gets its certificate.</p><div class="log__actions"><button class="contact-button" data-act="warp" data-at="${at}">Fly there</button></div>`;
   } catch (e) {
     if (fresh) return; // the claim is safe on the chain, and the star's page keeps the link
@@ -1004,14 +1005,15 @@ async function proofModal(s: System) {
 function updateWallet() {
   $("walletBtn").textContent = myAddress() ? short(myAddress()) : "No wallet needed";
 }
+const badges = () => `<p class="medals__t">Mission badges</p>${cabinet()}<p class="note">For flying the lander. They are kept in this browser, not on Stellar.</p>`;
 async function walletClick() {
   const me = myAddress();
   if (!me) return openModal("No wallet needed", `<p>Everything here is free to explore. When you claim your first star, this browser makes you a guest account on Stellar's test network and fills it with free test money.</p>
     <p class="note">The account's key stays in this browser. Test money has no value, so there is nothing to lose. Never keep real money in it.</p>
-    <div class="log__actions"><button class="log__link" data-act="bring">Bring an account from another device</button></div>`);
+    <div class="log__actions"><button class="log__link" data-act="bring">Bring an account from another device</button></div>${badges()}`);
   openModal("Your guest account", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p>
     <p class="note">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>
-    <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="carry">Use it on another device</button><button class="log__link" data-act="bring">Bring one here</button></div>`);
+    <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="carry">Use it on another device</button><button class="log__link" data-act="bring">Bring one here</button></div>${badges()}`);
   const say = (html: string) => modal.open && document.getElementById("mine") && ($("mine").innerHTML = html);
   try {
     const p: Pilot = await (await chain()).pilot(me);

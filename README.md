@@ -11,7 +11,7 @@ with no wallet to install and nothing to buy.
 
 **Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
 contract is on Stellar's test network
-([CAZIC2VP...](https://stellar.expert/explorer/testnet/contract/CAZIC2VPWSFYFHLYD5SDGFDI5ABBCJGAS3CXQWBGMR7PNKR2JTKX3TE4)),
+([CA4MS7QI...](https://stellar.expert/explorer/testnet/contract/CA4MS7QIUS24FAAB3KL2OAKJROOUGYOT74XPKUDS3CAUUUMWAAGI524D)),
 and the site plays whole hunts on it. The final copy is not deployed yet.
 
 ## What works today
@@ -26,9 +26,10 @@ and the site plays whole hunts on it. The final copy is not deployed yet.
     can be open to everyone, or only to players who already hold certificates.
   - **Certificates of discovery.** Every claim is also a non-fungible token
     ([SEP-50](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0050.md)) that
-    cannot be sold or moved. The contract draws the picture from the star's own colours and
-    planets, so no image is hosted anywhere. Its frame shows how rare the star is, from Common to
-    Legendary: about 1 star in 100,000.
+    cannot be sold or moved. The contract draws the picture itself, so no image is hosted anywhere:
+    the star in its own colour, and each planet in the direction it really stood when the star was
+    claimed. The corners of the frame reach further the rarer the star is, from Common to Legendary,
+    about 1 star in 100,000. The website adds only its typeface.
   - **Alignments.** Planets move one day with every ledger. Claim a star within a minute of three or
     more of its planets lining up, and the certificate is marked for good. The contract works the
     orbits out from the ledger the claim landed in, so nobody can ask for the mark.
@@ -152,7 +153,7 @@ stellar contract build
 cargo test -p yonder cost_of -- --ignored --nocapture
 ```
 
-Calls that change something use under 1% of Stellar's limit on instructions, and drawing a certificate under 4%.
+Calls that change something use under 1% of Stellar's limit on instructions, and drawing a certificate under 7%.
 
 To play a real hunt on the test network, or send in a crowd:
 

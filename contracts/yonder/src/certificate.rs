@@ -26,7 +26,7 @@ pub struct Found {
 }
 
 /// Gold, for an alignment.
-const GOLD: &str = "#ffd479";
+const GOLD: &str = "#ffcf6a";
 
 /// The width of the galaxy, in cells.
 const SIDE: u64 = 2 * cosmos::MAX_COORD as u64 + 1;
@@ -52,11 +52,11 @@ pub fn uri(env: &Env, id: u64) -> Result<String, Error> {
     let found = find(env, id)?;
     let system = star::system(found.x, found.y).ok_or(Error::NoStar)?;
 
-    let mut svg = Text::<3072>::new();
+    let mut svg = Text::<4608>::new();
     draw(&mut svg, &found, &system);
-    let mut json = Text::<5120>::new();
+    let mut json = Text::<7168>::new();
     describe(&mut json, &found, &system, svg.bytes());
-    let mut uri = Text::<7168>::new();
+    let mut uri = Text::<9728>::new();
     uri.str("data:application/json;base64,")
         .base64(json.bytes());
     Ok(String::from_bytes(env, uri.bytes()))
@@ -109,163 +109,202 @@ fn describe<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System
     out.str("]}");
 }
 
-/// Draws a 640 x 400 card: the star at the left edge, its planets in order.
+/// Where the star stands on the card.
+const SUN: (i64, i64) = (320, 136);
+
+/// Draws a 640 x 400 card: the star rising in the middle, and its planets where
+/// they were when it was claimed. Orbits are evenly spaced and seen from a
+/// little above. The way each planet lies from the star is the true one.
 fn draw<const N: usize>(out: &mut Text<N>, found: &Found, s: &cosmos::System) {
-    const SUN_Y: i64 = 118;
-    let sun = s.star.class.color();
-    let frame = frame_color(s.star.class);
-    out.str("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 400' font-family='Georgia,serif' text-anchor='middle'>")
-        .str("<rect width='640' height='400' fill='#070912'/>")
-        .str("<rect x='12' y='12' width='616' height='376' rx='8' fill='none' stroke='")
-        .str(frame)
-        .str("'/>");
+    let (class, ledger) = (s.star.class, found.claim.ledger);
+    let (sun, (rank, frame)) = (class.color(), rank(class));
+    let moment = s.moment(ledger);
+    let line = s.line(moment);
 
-    let aligned = s.alignment(found.claim.ledger);
-    if aligned > 0 {
-        let mark = Line {
-            y: 42,
-            size: 13,
-            color: GOLD,
-            spacing: 2,
-        };
-        mark.open(out)
-            .num(aligned as i64)
-            .str(" planets in line</text><path d='M83 ")
-            .num(SUN_Y)
-            .str("H606' stroke='")
-            .str(GOLD)
-            .str("'/>");
-    }
-
-    // Orbits and planets, evenly spaced: this is a portrait, not a map.
-    out.str("<clipPath id='c'><path d='M13 13h614v210H13z'/></clipPath><g clip-path='url(#c)'>");
-    for (i, p) in s.planets.iter().enumerate() {
-        let x = 160 + 58 * i as i64;
-        let r = 3 + cosmos::isqrt(p.radius_ce as u64) / 3;
-        let ring = if p.habitable() { "#3ddc84" } else { "#2a3350" };
-        out.str("<circle cx='13' cy='")
-            .num(SUN_Y)
-            .str("' r='")
-            .num(x - 13);
-        out.str("' fill='none' stroke='")
-            .str(ring)
-            .str("'/><circle cx='")
-            .num(x);
-        out.str("' cy='").num(SUN_Y).str("' r='").num(r);
-        out.str("' fill='").str(p.kind.color()).str("'/>");
-        if p.rings {
-            out.str("<ellipse cx='").num(x).str("' cy='").num(SUN_Y);
-            out.str("' rx='").num(r * 2).str("' ry='").num(r / 2);
-            out.str("' fill='none' stroke='#cfd6e6'/>");
+    out.str("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 400' font-family='Jost,Futura,Century Gothic,sans-serif' font-weight='300' text-anchor='middle'><defs>");
+    // Two gradients: the star itself, and its glow.
+    let glow = glow(class);
+    for (id, color, stops) in [
+        (
+            "s",
+            "#fff",
+            [(".5", "1", sun), (".72", ".75", sun), ("1", "0", sun)],
+        ),
+        (
+            "g",
+            sun,
+            [(".12", ".55", glow), (".4", ".2", glow), ("1", "0", glow)],
+        ),
+    ] {
+        out.str("<radialGradient id='").str(id);
+        out.str("'><stop stop-color='").str(color).str("'/>");
+        for (offset, opacity, color) in stops {
+            out.str("<stop offset='").str(offset);
+            out.str("' stop-opacity='").str(opacity);
+            out.str("' stop-color='").str(color).str("'/>");
         }
+        out.str("</radialGradient>");
     }
-    for (r, opacity) in [(104, "15"), (88, "3"), (70, "1")] {
-        out.str("<circle cx='13' cy='")
-            .num(SUN_Y)
-            .str("' r='")
-            .num(r);
-        out.str("' fill='").str(sun).str("' opacity='");
-        out.str(if r == 70 { "" } else { "." })
-            .str(opacity)
-            .str("'/>");
+    // The night side of a planet, for those left and right of the star.
+    for (id, lit) in [("l", "1"), ("r", "0")] {
+        out.str("<radialGradient id='")
+            .str(id)
+            .str("' r='1.1' cy='.4' cx='")
+            .str(lit)
+            .str("'><stop offset='.35' stop-opacity='0'/><stop offset='1' stop-opacity='.9'/></radialGradient>");
+    }
+    out.str("</defs><path fill='#07060b' d='M0 0h640v400H0z'/><path stroke='#fff' stroke-opacity='.5' stroke-linecap='round' d='M52 92h0M97 176h0M148 66h0M203 214h0M243 52h0M418 70h0M462 207h0M517 58h0M561 188h0M596 101h0M72 238h0M582 246h0'/>");
+
+    // Everything here is measured from the star. A disc drawn wide and flat is
+    // its light along the horizon.
+    out.str("<g transform='translate(")
+        .num(SUN.0)
+        .str(" ")
+        .num(SUN.1)
+        .str(")'><ellipse rx='300' ry='118' fill='url(#g)' opacity='.8'/><ellipse rx='306' ry='2' fill='url(#s)'/><g fill='none' stroke='#ffe3bd' stroke-opacity='.2'>");
+    for (i, p) in s.planets.iter().enumerate() {
+        let (wide, tall) = orbit(i);
+        out.str("<ellipse rx='").num(wide).str("' ry='").num(tall);
+        out.str(if p.habitable() {
+            "' stroke='#a9f5cf' stroke-opacity='.6'/>"
+        } else {
+            "'/>"
+        });
     }
     out.str("</g>");
+    if let Some((_, angle)) = line {
+        let (x, y) = along(s.planets.len(), angle);
+        out.str("<path stroke='").str(GOLD).str("' d='M0 0L");
+        out.num(x).str(" ").num(y).str("'/>");
+    }
+    // Planets beyond the star, then the star, then planets on this side of it.
+    for near in [false, true] {
+        if near {
+            out.str("<circle r='").num(27 + 4 * rank);
+            out.str("' fill='url(#s)'/>");
+        }
+        for (i, p) in s.planets.iter().enumerate() {
+            let (x, y) = along(i, p.angle_at(moment));
+            if (y > 0) != near {
+                continue;
+            }
+            let r = 3 + cosmos::isqrt(p.radius_ce as u64) / 3;
+            for fill in [p.kind.color(), if x < 0 { "url(#l)" } else { "url(#r)" }] {
+                out.str("<circle cx='").num(x).str("' cy='").num(y);
+                out.str("' r='").num(r).str("' fill='").str(fill).str("'/>");
+            }
+            if p.rings {
+                out.str("<ellipse cx='").num(x).str("' cy='").num(y);
+                out.str("' rx='").num(r * 2).str("' ry='").num(r / 2);
+                out.str("' fill='none' stroke='#e8dcc8'/>");
+            }
+        }
+    }
 
-    // A dedication gets a line of its own under the name.
-    let dedicated_to = &found.claim.dedicated_to;
-    let up = if dedicated_to.is_some() { 12 } else { 0 };
-    let title = Line {
-        y: 252 - up,
-        size: 12,
-        color: frame,
-        spacing: 4,
-    };
-    title.open(out).str("CERTIFICATE OF DISCOVERY</text>");
-    out.str("<text x='606' y='42' font-size='13' text-anchor='end' fill='")
+    // The frame. The rarer the star, the further its corners reach.
+    let reach = 18 + 16 * rank;
+    out.str("</g><g fill='none' stroke='#ffe3bd' stroke-opacity='.25'><path d='M14 14h612v372H14zM40 324h560'/><path stroke-opacity='1' stroke-width='2' stroke='")
+        .str(frame)
+        .str("' d='");
+    for (x, y, across, down) in [
+        (14, 14, 1, 1),
+        (626, 14, -1, 1),
+        (14, 386, 1, -1),
+        (626, 386, -1, -1),
+    ] {
+        out.str("M").num(x + across * reach).str(" ").num(y);
+        out.str("H").num(x).str("v").num(down * reach);
+    }
+    out.str("'/></g>");
+
+    out.text(320, 47, 12, 4, "#ffe3bd")
+        .str("CERTIFICATE OF DISCOVERY</text><text x='40' y='47' font-size='12' letter-spacing='5' fill='#f3eee6' text-anchor='start'>YONDER</text><text x='602' y='47' font-size='12' letter-spacing='2' text-anchor='end' fill='")
         .str(frame)
         .str("'>")
-        .str(s.star.class.rarity())
+        .upper(class.rarity())
         .str("</text>");
-    let name = Line {
-        y: 298 - up,
-        size: 40,
-        color: "#eef1f8",
-        spacing: 3,
-    };
-    name.open(out).str(s.name.as_str()).str("</text>");
-    if let Some(to) = dedicated_to {
-        let line = Line {
-            y: 312,
-            size: 17,
-            color: "#ffe3bd",
-            spacing: 0,
-        };
-        line.open(out).str("Dedicated to ").words(to).str("</text>");
+    if let Some((planets, _)) = line {
+        out.text(320, 233, 13, 4, GOLD)
+            .num(planets as i64)
+            .str(" PLANETS IN LINE</text>");
     }
-    let facts = Line {
-        y: 325 + up * 2 / 3,
-        size: 14,
-        color: "#aab3c8",
-        spacing: 0,
-    };
-    facts
-        .open(out)
-        .str(s.star.class.letter().encode_utf8(&mut [0; 4]))
+    let name = s.name.as_str();
+    let size = if name.len() > 11 { 38 } else { 48 };
+    let dedicated_to = &found.claim.dedicated_to;
+    let y = if dedicated_to.is_some() { 280 } else { 288 };
+    out.str("<g font-weight='200'>")
+        .text(320, y, size, 9, "#fff6e8")
+        .upper(name)
+        .str("</text></g>");
+    if let Some(to) = dedicated_to {
+        out.text(320, 307, 18, 0, "#ffe3bd")
+            .str("Dedicated to ")
+            .words(to)
+            .str("</text>");
+    }
+
+    // The record, along the foot.
+    out.str("<g text-anchor='start' font-size='10' letter-spacing='2' fill='#c2b09a'><text x='40' y='345'>STAR</text><text x='204' y='345'>PLACE</text><text x='364' y='345'>DISCOVERED BY</text><text x='520' y='345'>LEDGER</text></g><g text-anchor='start' font-size='16' font-weight='400' fill='#f3eee6'><text x='40' y='368'>")
+        .str(class.letter().encode_utf8(&mut [0; 4]))
         .num(s.star.subclass)
         .str(" ")
-        .str(s.star.class.kind())
-        .str(" at ")
+        .str(class.kind())
+        .str("</text><text x='204' y='368'>")
         .num(found.x.into())
         .str(", ")
         .num(found.y.into())
-        .str("</text>");
-    let by = Line {
-        y: 352,
-        size: 13,
-        color: "#eef1f8",
-        spacing: 0,
-    };
-    by.open(out)
-        .str("Discovered by ")
+        .str("</text><text x='364' y='368'>")
         .address(&found.claim.pilot)
-        .str("</text>");
-    let when = Line {
-        y: 372,
-        size: 11,
-        color: "#8a93a8",
-        spacing: 0,
-    };
-    when.open(out)
-        .str("Stellar ledger ")
-        .num(found.claim.ledger.into())
-        .str("</text></svg>");
+        .str("</text><text x='520' y='368'>")
+        .num(ledger.into())
+        .str("</text></g></svg>");
 }
 
-/// The rarer the star, the brighter the frame.
-fn frame_color(class: Class) -> &'static str {
-    match class {
-        Class::O => "#ffd479",
-        Class::B => "#c08bff",
-        Class::A => "#4fa8ff",
-        Class::F | Class::G => "#3ddc84",
-        Class::K | Class::M => "#8a93a8",
+/// Half the width and height of an orbit on the card, counted from the star.
+const fn orbit(i: usize) -> (i64, i64) {
+    let wide = 78 + 29 * i as i64;
+    (wide, wide * 27 / 100)
+}
+
+/// The point on an orbit in a direction, in millidegrees. Turning is
+/// anticlockwise, as in the website's view.
+pub(crate) fn along(i: usize, angle: i64) -> (i64, i64) {
+    let (wide, tall) = orbit(i);
+    let part = |half: i64, sine: i64| (half * sine + 500).div_euclid(1000);
+    (part(wide, sine(angle + 90_000)), part(tall, -sine(angle)))
+}
+
+/// A thousand times the sine of an angle in millidegrees. This is Bhaskara's
+/// formula, good to 2 parts in 1000: contracts have no floating point.
+fn sine(angle: i64) -> i64 {
+    let a = angle.rem_euclid(360_000);
+    let half = a % 180_000;
+    let p = half * (180_000 - half);
+    let sine = 4000 * p / (40_500_000_000 - p);
+    if a < 180_000 {
+        sine
+    } else {
+        -sine
     }
 }
 
-/// A centred line of text on the card.
-struct Line {
-    y: i64,
-    size: i64,
-    color: &'static str,
-    spacing: i64,
+/// The light around a star. A white one would look grey against the dark, so
+/// it gets a sunrise.
+fn glow(class: Class) -> &'static str {
+    match class {
+        Class::A | Class::F | Class::G => "#ffb877",
+        _ => class.color(),
+    }
 }
 
-impl Line {
-    fn open<'a, const N: usize>(&self, out: &'a mut Text<N>) -> &'a mut Text<N> {
-        out.str("<text x='320' y='").num(self.y);
-        out.str("' font-size='").num(self.size);
-        out.str("' letter-spacing='").num(self.spacing);
-        out.str("' fill='").str(self.color).str("'>")
+/// How rare a star is, from 0, and the colour of its frame.
+fn rank(class: Class) -> (i64, &'static str) {
+    match class {
+        Class::O => (4, "#ffcf6a"),
+        Class::B => (3, "#cbb0ff"),
+        Class::A => (2, "#9cc9ff"),
+        Class::F | Class::G => (1, "#a9f5cf"),
+        Class::K | Class::M => (0, "#d8cfc2"),
     }
 }
 
@@ -296,6 +335,23 @@ impl<const N: usize> Text<N> {
 
     fn str(&mut self, s: &str) -> &mut Self {
         self.push(s.as_bytes())
+    }
+
+    fn upper(&mut self, s: &str) -> &mut Self {
+        for b in s.bytes() {
+            self.push(&[b.to_ascii_uppercase()]);
+        }
+        self
+    }
+
+    /// Opens a centred line of text. Letter spacing also follows the last
+    /// letter, so the line moves over by half of it.
+    fn text(&mut self, x: i64, y: i64, size: i64, spacing: i64, color: &str) -> &mut Self {
+        self.str("<text x='").num(x + spacing / 2);
+        self.str("' y='").num(y);
+        self.str("' font-size='").num(size);
+        self.str("' letter-spacing='").num(spacing);
+        self.str("' fill='").str(color).str("'>")
     }
 
     fn num(&mut self, n: i64) -> &mut Self {

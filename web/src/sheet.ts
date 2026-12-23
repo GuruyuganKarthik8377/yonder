@@ -5,6 +5,7 @@ import type { Galaxy, System } from "yonder-kit/galaxy";
 import { tick as click } from "./audio.ts";
 import type { Chain, Receipt } from "./chain.ts";
 import { spot } from "./chain.ts";
+import { dressed } from "./certificate.ts";
 import { floating } from "./floating.ts";
 import type { Helm } from "./helm.ts";
 import { reducedMotion, sleep } from "./show.ts";
@@ -85,7 +86,7 @@ export class Certificate {
     if (this.#shown === spot(s)) return this.#el;
     this.#shown = spot(s);
     this.#el.replaceChildren(h("p.small", {}, `${mine ? "Your certificate, drawn" : "Its certificate, drawn"} by the contract. It can never be sold or moved.`));
-    void this.#chain.certificate(s).then((src) => src && this.#el.prepend(floating(src, `Certificate of discovery for ${s.name}`, s.star.color)), () => (this.#shown = ""));
+    void this.#chain.certificate(s).then((src) => src && dressed(src)).then((src) => src && this.#el.prepend(floating(src, `Certificate of discovery for ${s.name}`, s.star.color)), () => (this.#shown = ""));
     return this.#el;
   }
 }

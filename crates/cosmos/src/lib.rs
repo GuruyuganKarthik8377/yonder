@@ -96,8 +96,14 @@ impl System {
     /// the star, within [`ALIGNED_WITHIN`]. 0 if that is fewer than
     /// [`ALIGNED_MIN`].
     pub fn in_line(&self, ledger: u32) -> usize {
+        self.line(ledger).map_or(0, |line| line.0)
+    }
+
+    /// The planets in line at a ledger, if there are enough: how many, and the
+    /// direction they stand in, in millidegrees.
+    pub fn line(&self, ledger: u32) -> Option<(usize, i64)> {
         if self.planets.len() < ALIGNED_MIN {
-            return 0;
+            return None;
         }
         let mut angles = [0; MAX_PLANETS];
         for (angle, p) in angles.iter_mut().zip(self.planets.iter()) {
@@ -105,24 +111,26 @@ impl System {
         }
         let angles = &angles[..self.planets.len()];
         let after = |first: i64| {
-            let near = |a: &&i64| (**a - first).rem_euclid(360_000) <= ALIGNED_WITHIN;
-            angles.iter().filter(near).count()
+            let from = angles.iter().map(move |a| (*a - first).rem_euclid(360_000));
+            from.filter(|turn| *turn <= ALIGNED_WITHIN)
         };
-        let most = angles.iter().map(|first| after(*first)).max().unwrap_or(0);
-        if most < ALIGNED_MIN {
-            0
-        } else {
-            most
-        }
+        let first = *angles.iter().max_by_key(|a| after(**a).count())?;
+        let (most, spread) = (after(first).count(), after(first).max()?);
+        (most >= ALIGNED_MIN).then_some((most, (first + spread / 2) % 360_000))
     }
 
     /// The alignment that a claim made at `ledger` was in time for: the most
     /// planets in line during the last [`ALIGNED_FOR`] ledgers, or 0.
     pub fn alignment(&self, ledger: u32) -> usize {
+        self.in_line(self.moment(ledger))
+    }
+
+    /// The ledger to remember a claim by: when the most planets stood in line
+    /// during the last [`ALIGNED_FOR`], or the claim's own if they did not.
+    pub fn moment(&self, ledger: u32) -> u32 {
         (ledger.saturating_sub(ALIGNED_FOR - 1)..=ledger)
-            .map(|l| self.in_line(l))
-            .max()
-            .unwrap_or(0)
+            .max_by_key(|l| (self.in_line(*l), *l))
+            .unwrap_or(ledger)
     }
 
     /// The orbit of the asteroid belt, in milli-AU, for systems that have one:
