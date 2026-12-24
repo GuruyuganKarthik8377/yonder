@@ -1,8 +1,6 @@
 // The journey: the title, the flight to a first star, and exploring from there.
 // Hunts have pages of their own (play.ts, organise.ts, screen.ts) on the same stage,
 // and so does the Daily Star (daily.ts).
-import "./style.css";
-import "./hunt.css";
 import { patchFor, REACH } from "yonder-kit/clue";
 import { DAILY, dayAt, titleOf } from "yonder-kit/daily";
 import { points } from "yonder-kit/galaxy";
