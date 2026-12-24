@@ -9,6 +9,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { FXAAPass } from "three/examples/jsm/postprocessing/FXAAPass.js";
 import { angleAt, type Cosmos, type StarPoint, type System } from "./cosmos.ts";
 import { COORD_MAX } from "./config.ts";
 import { CORE, farGalaxy } from "./galaxy.ts";
@@ -25,6 +26,7 @@ import type { Patch } from "./live.ts";
 const CLASS_COLOR = ["#9bb0ff", "#aabfff", "#cad7ff", "#f8f7ff", "#fff4ea", "#ffd2a1", "#ffb56c"];
 export const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const SMOOTHED = 3_000_000; // the most pixels whose edges are smoothed
 const LOW_MEMORY = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4; // gigabytes; only some browsers say
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const seeded = (a: number, b: number, c = 0) => {
@@ -246,6 +248,7 @@ export class Stage {
     high.fragmentShader = high.fragmentShader.replace(read, `${read}\n texel = any(isnan(texel)) || any(isinf(texel)) ? vec4(0.0) : texel; // safety net`);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.smooth);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -426,10 +429,18 @@ export class Stage {
     }
   }
 
+  /** Smooths the edges of planets and lines on a small or coarse screen, where steps show most.
+   *  A large and sharp one has too many pixels to go over again, and fine enough ones not to need it.
+   *  It works on the finished picture: smoothing while drawing (MSAA) left black specks round the meteors. */
+  private smoothEdges() {
+    this.smooth.enabled = innerWidth * innerHeight * Math.min(devicePixelRatio, 2) ** 2 <= SMOOTHED;
+  }
+
   resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
+    this.smoothEdges();
     this.camera.aspect = w / h;
     this.camera.fov = lens(w / h);
     this.applyOffset();
@@ -1219,6 +1230,7 @@ export class Stage {
   private lastNow = performance.now();
   private pix = { value: Math.min(devicePixelRatio, 2) }; // pixels drawn per CSS pixel: fewer while the device can't keep up
   private pace = pacer(3);
+  private smooth = new FXAAPass();
   /** The device struggles, or has little memory: effects draw less. */
   lite = LOW_MEMORY;
   /** Where a tilted phone would like to look from, -1 to 1 each way. */

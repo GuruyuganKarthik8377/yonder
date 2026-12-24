@@ -41,6 +41,9 @@ export interface Tag {
   el: HTMLElement;
 }
 
+/** How far down a phone's page names stay faded out, in pixels (#tags in hunt.css). */
+const UNDER_CLOCK = 112;
+
 /** Glowing lines between stars, each growing from its first star to its second. */
 class Threads {
   #group: THREE.Group;
@@ -226,9 +229,10 @@ export class Sea {
     this.#goal.turn = Math.round(this.#look.turn / (2 * Math.PI)) * 2 * Math.PI; // north up, the short way round
     const xs = stars.map((s) => s.x - this.#centre.x), ys = stars.map((s) => s.y - this.#centre.y);
     const [l, r, b, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const tall = Math.tan((this.#camera.fov * Math.PI) / 360) * 2;
-    const far = Math.max((r - l) / (tall * this.#camera.aspect * (1 - this.#left / innerWidth)), (t - b) / (tall * (1 - this.#floor / innerHeight)), 45, this.#deep * 3) * margin; // too close, and a star's depth throws it off the middle
-    Object.assign(this.#goal, { x: (l + r) / 2, y: (b + t) / 2, far: Math.min(far, 1000) });
+    const tall = Math.tan((this.#camera.fov * Math.PI) / 360) * 2, top = innerWidth <= 760 ? UNDER_CLOCK : 0;
+    const far = Math.max((r - l) / (tall * this.#camera.aspect * (1 - this.#left / innerWidth)), (t - b) / (tall * Math.max(0.2, 1 - (this.#floor + top) / innerHeight)), 45, this.#deep * 3) * margin; // too close, and a star's depth throws it off the middle
+    const away = Math.min(far, 1000), lower = (top * 0.35 * tall * away) / innerHeight / Math.cos(this.#tilt(away)); // down from under the clock
+    Object.assign(this.#goal, { x: (l + r) / 2, y: (b + t) / 2 + lower, far: away });
   }
 
   home() {
@@ -260,7 +264,7 @@ export class Sea {
   }
 
   /** The camera leans back as it pulls out, until the heart of the galaxy rises over the stars. */
-  #tilt = () => 0.6 + 0.42 * Math.max(0, Math.min(1, (this.#look.far - 70) / 200));
+  #tilt = (far = this.#look.far) => 0.6 + 0.42 * Math.max(0, Math.min(1, (far - 70) / 200));
 
   /** Moves the camera and the tags. The stage calls it every frame while the sea shows. */
   update(t: number, since: number) {

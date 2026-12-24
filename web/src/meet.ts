@@ -197,14 +197,15 @@ export function meeting(table: Table, scanned?: string): Meeting {
     return [h("p.piece", {}, h("small", {}, piece.fresh ? `${friend!.nickname}'s piece of the clue` : "A piece you had already"), piece.text), progress(held)];
   }
   function joined() {
-    const held = clue.wanted() && clue.held(), more = button("Meet someone else", { onclick: () => (click(), (receipt = null), go("show")) });
+    const hunting = clue.wanted(), held = hunting && clue.held(), again = () => ((receipt = null), go("show"));
+    const ready = hunting && (!held || held.have === held.pieces.length);
     return [
     h("p.moment", {}, "Two stars, joined"),
     h("h2", {}, friend ? `You met ${friend.nickname}.` : "You met someone new."),
     ...swapped(),
     receipt ? written(chain, receipt) : h("p.receipt", {}, "Written to Stellar, signed by you both."),
     !held && me().met.length > 1 && h("p", {}, `That makes ${plural(me().met.length, "person", "people")} you have met here.`),
-    h("div.row", {}, ...(held && held.have === held.pieces.length ? [button("Find the star", { onclick: () => (click(), leave()) })] : [more, link(held ? "Back to the clue" : "Back", leave)])),
+    h("div.row", {}, ...(ready ? [button("Find the hidden star", { onclick: () => (click(), leave()) }), link("Meet someone else", again)] : [button("Meet someone else", { onclick: () => (click(), again()) }), link(held ? "Back to the clue" : "Back", leave)])),
     ];
   }
 
