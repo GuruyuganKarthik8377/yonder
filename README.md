@@ -269,12 +269,15 @@ words what the wallet is asking for, with a way out if its window is lost.
 - A wallet's owner is never asked twice for one tap. If something changed on Stellar while they were
   reading, the page says so and lets them try again.
 
-It has been tried from end to end on the test network with a stand-in that speaks Varial's messages
-and signs with a throwaway key, and `web/test/wallet.test.ts` covers refusals, wrong accounts and
-wrong networks. The real extension has connected and claimed a star:
-[the transaction](https://stellar.expert/explorer/testnet/tx/97cb68be2ba64fc6b177f9b972e4a341b38e6fcb916a99b1c88f68adfbde8eb8),
-on 24 December 2026. **It has not yet hosted a hunt, played in one or signed a meeting code.** Phones
-can't have the extension, so there everyone is a guest.
+It has been used with the real extension on the test network, on 24 December 2026, by one of this
+project's makers. Their wallet [claimed a star](https://stellar.expert/explorer/testnet/tx/97cb68be2ba64fc6b177f9b972e4a341b38e6fcb916a99b1c88f68adfbde8eb8),
+[opened a hunt](https://stellar.expert/explorer/testnet/tx/63fffa966c70380a6c85c8016d776d197c992c4637ea445fcdcfa7fe7beb3ad6) with
+its own test money as the prizes, [joined it](https://stellar.expert/explorer/testnet/tx/c83eef270683032fe46dfe9a2457dedd4704007c140b5ca6ac04c74dd7bb3b60),
+[claimed a home star](https://stellar.expert/explorer/testnet/tx/de6556b7b42e5f8a79058f0b9621c95f50accdc69d3c2f9dc63b2faf7c4ed8f0), signed a
+code that [a scripted test account used to meet it](https://stellar.expert/explorer/testnet/tx/a921c82687da762969334c8baff8de069d1894b669997c71bbe8294874a7e782),
+and [won](https://stellar.expert/explorer/testnet/tx/e5af971bb42b6423b7ac58e0d995e60e3f808b862d7541328a62ee18c372669b). This was a
+test, not a real event. `web/test/wallet.test.ts` covers refusals, wrong accounts and wrong networks
+with a stand-in. Phones can't have the extension, so there everyone is a guest.
 
 ## Upkeep
 
