@@ -275,8 +275,10 @@ project's makers. Their wallet [claimed a star](https://stellar.expert/explorer/
 its own test money as the prizes, [joined it](https://stellar.expert/explorer/testnet/tx/c83eef270683032fe46dfe9a2457dedd4704007c140b5ca6ac04c74dd7bb3b60),
 [claimed a home star](https://stellar.expert/explorer/testnet/tx/de6556b7b42e5f8a79058f0b9621c95f50accdc69d3c2f9dc63b2faf7c4ed8f0), signed a
 code that [a scripted test account used to meet it](https://stellar.expert/explorer/testnet/tx/a921c82687da762969334c8baff8de069d1894b669997c71bbe8294874a7e782),
-and [won](https://stellar.expert/explorer/testnet/tx/e5af971bb42b6423b7ac58e0d995e60e3f808b862d7541328a62ee18c372669b). This was a
-test, not a real event. `web/test/wallet.test.ts` covers refusals, wrong accounts and wrong networks
+[won](https://stellar.expert/explorer/testnet/tx/e5af971bb42b6423b7ac58e0d995e60e3f808b862d7541328a62ee18c372669b), and when time
+was up [revealed the star](https://stellar.expert/explorer/testnet/tx/4366dc903fd4aba9a0cf4018ad7783579020961a2960785f19e5b3ac3e04f187) and
+[took back the prizes nobody won](https://stellar.expert/explorer/testnet/tx/ec153e5f22823510f61b56696051a424021b99ca95416712919f1db17415a59e).
+This was a test, not a real event. `web/test/wallet.test.ts` covers refusals, wrong accounts and wrong networks
 with a stand-in. Phones can't have the extension, so there everyone is a guest.
 
 ## Upkeep
