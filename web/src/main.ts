@@ -1055,7 +1055,7 @@ async function proofModal(s: System) {
 
 function updateWallet() {
   $("walletBtn").textContent = myAddress() ? short(myAddress()) : canHaveWallet() ? "Connect a wallet" : "No wallet needed";
-  $("walletBtn").title = wallet() ? "Your wallet" : myAddress() ? "Your guest account" : "How you play";
+  $("walletBtn").title = wallet() ? "Your wallet" : myAddress() ? `Your guest account${canHaveWallet() ? ", or connect a wallet" : ""}` : "How you play";
   $("walletBtn").classList.toggle("linked", !!wallet());
   $("skyLink").hidden = !myAddress();
 }
@@ -1088,6 +1088,8 @@ async function walletClick() {
     <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="disconnect">Disconnect${hasGuest() ? ", and play as a guest again" : ""}</button></div>${badges()}`), void checkWallet(own);
   else openModal("Your guest account", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p>
     <p class="note">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>
+    ${canHaveWallet() ? `<div class="log__actions"><button class="contact-button" data-act="connect">Connect a wallet</button></div>
+    <p class="note">Play with ${WALLET} instead. This guest account and its stars stay here, and come back when you disconnect.</p>` : ""}
     <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="carry">Use it on another device</button><button class="log__link" data-act="bring">Bring one here</button></div>${badges()}`);
   const say = (html: string) => modal.open && document.getElementById("mine") && ($("mine").innerHTML = html);
   try {
