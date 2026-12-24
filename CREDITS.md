@@ -21,7 +21,8 @@ and styling) is by Harihara Srinivas T, first made for the Gno.land version of Y
 **Voices.** The recordings in `web/public/voice/` are AI-generated speech, made with ElevenLabs on a
 paid plan, which allows commercial use. They use three of its own default voices: George and Lily
 (the stars and planets) and Daniel (the ship). No real person's voice was cloned or imitated.
-`web/scripts/record.mjs` makes the recordings; the site needs no key.
+`web/scripts/record.mjs` makes the recordings; the site needs no key. The MIT licence covers the
+code; these recordings stay under ElevenLabs' own terms.
 
 **Design references.** The interface and motion follow the visual language of stanza27.com (chapter
 arc, bracket buttons, sound bars, ring cursor, paged scenes) and nasateamw.com (type, palette,
