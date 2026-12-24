@@ -335,9 +335,12 @@ and [met somebody](https://stellar.expert/explorer/testnet/tx/f91fff9ea7fd00118c
 keys cost 0.00001 XLM. `web/test/live.ts` does this every time it runs, and checks that the old key
 is refused.
 
+The same day one of this project's makers did it with a real iPhone and the real extension. The phone
+had won a test hunt as a guest. It [let the wallet in](https://stellar.expert/explorer/testnet/tx/b08755a98d5df9a3ee716724351ebb65770aa7ab6b1eb744949884655820ae1e),
+and 15 seconds later the wallet on the computer [took over](https://stellar.expert/explorer/testnet/tx/9104b67e2f36fcb4bec11ba43ec3772f66cafa4d4cf2894d445f7681dfb00846).
+
 What to know:
 
-- The pages were tried with a stand-in for the wallet, and not yet with the real extension.
 - The wallet's own window lists the account it was made with, not the one it took in. To play as that
   one, connect the wallet in Yonder.
 - "Kept" in the report means that an account's first key was retired in favour of another. It can't
