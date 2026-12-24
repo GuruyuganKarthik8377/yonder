@@ -23,3 +23,13 @@ test("a screen held at 30 frames by a power saver stays sharp", () => {
   for (let t = 0; t < 300; t += 1 / 30, all++) if (p(1 / 30) > 0) soft++;
   assert.ok(soft / all < 0.05, `soft ${soft} of ${all}`);
 });
+
+test("a stutter while a scene loads does not make the picture softer", () => {
+  const p = pacer(3);
+  const seen = new Set();
+  for (let scene = 0; scene < 6; scene++) {
+    for (const ms of [90, 40, 120, 30, 70, 110, 60, 45, 100, 35]) seen.add(p(ms / 1000)); // most of a second of long frames
+    for (let i = 0; i < 180; i++) seen.add(p(1 / 60)), i % 60 === 0 && seen.add(p(0.085)); // then smooth, with a hitch each second
+  }
+  assert.deepEqual([...seen], [0]);
+});
