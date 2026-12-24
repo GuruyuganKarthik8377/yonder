@@ -271,8 +271,10 @@ words what the wallet is asking for, with a way out if its window is lost.
 
 It has been tried from end to end on the test network with a stand-in that speaks Varial's messages
 and signs with a throwaway key, and `web/test/wallet.test.ts` covers refusals, wrong accounts and
-wrong networks. **It has not yet been tried with the real extension.** Phones can't have the
-extension, so there everyone is a guest.
+wrong networks. The real extension has connected and claimed a star:
+[the transaction](https://stellar.expert/explorer/testnet/tx/97cb68be2ba64fc6b177f9b972e4a341b38e6fcb916a99b1c88f68adfbde8eb8),
+on 24 December 2026. **It has not yet hosted a hunt, played in one or signed a meeting code.** Phones
+can't have the extension, so there everyone is a guest.
 
 ## Upkeep
 
