@@ -82,7 +82,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
       if (wrong.textContent) return name.focus();
       name.value = called;
       void busy(go, "Calling Stellar", async (say) => {
-        await account(chain, say, key);
+        playAs(await account(chain, say, key));
         say("Joining the hunt");
         receipt = await chain.join(key, id, called).catch((e) => {
           if (e instanceof Refusal && e.code === 9) return null; // joined in another tab

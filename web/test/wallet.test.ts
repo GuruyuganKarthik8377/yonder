@@ -13,7 +13,7 @@ const owner = Keypair.random(), other = Keypair.random();
 const change = (to: string) => new TransactionBuilder(new Account(owner.publicKey(), "1"), { fee: "100", networkPassphrase: Networks.TESTNET }).addOperation(Operation.bumpSequence({ bumpTo: to })).setTimebounds(0, 2_000_000_000).build();
 
 /** `signs` is the account it is really on, whatever it says. */
-function standIn({ signs = owner, says = owner.publicKey(), network = Networks.TESTNET as string, there = true, declines = false, swaps = null as Transaction | null } = {}) {
+function standIn({ signs = owner, says = owner.publicKey(), network = Networks.TESTNET as string, there = true, declines = false, account = owner.publicKey(), swaps = null as Transaction | null } = {}) {
   const asked: string[] = [], no = { code: -4, message: "The user rejected this request." };
   const kit: Kit = {
     isConnected: async () => ({ isConnected: there }),
@@ -36,7 +36,7 @@ function standIn({ signs = owner, says = owner.publicKey(), network = Networks.T
   };
   const told: string[] = [];
   let cancel = false;
-  const wallet = new Wallet(owner.publicKey(), async () => kit, (_, what, answer, giveUp) => (told.push(what), cancel && giveUp(), answer));
+  const wallet = new Wallet(owner.publicKey(), account, async () => kit, (_, what, answer, giveUp) => (told.push(what), cancel && giveUp(), answer));
   return { kit, wallet, asked, told, cancel: () => (cancel = true) };
 }
 const says = (words: RegExp) => (e: unknown) => e instanceof Refusal && words.test(e.message);

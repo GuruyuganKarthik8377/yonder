@@ -1,12 +1,12 @@
 // The real chain: reads records straight from Stellar's ledger, and sends
 // transactions signed in this browser.
-import { Account, Address, Asset, BASE_FEE, Contract, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, Asset, BASE_FEE, Contract, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { Transaction } from "@stellar/stellar-sdk";
 import { beaconAt, claimKey, LEDGERS_PER_DAY, readBeacons, recordKey, relight } from "yonder-kit/beacon";
 import { certificateId, starOf } from "yonder-kit/galaxy";
 import { approval, CODE_LIFE, invite, inviter, meetCall, permits } from "yonder-kit/meet";
-import { OLD_CODE, Refusal, spot, USED_CODE } from "./chain.ts";
-import type { Chain, Claimed, Discovery, Gathering, Hunt, Hunter, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import { OLD_CODE, Refusal, RETIRED, spot, USED_CODE } from "./chain.ts";
+import type { Chain, Claimed, Discovery, Gathering, Hunt, Hunter, Keys, News, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 import { now } from "./clock.ts";
 import type { NETWORK } from "./config.ts";
 import type { Told } from "./proof.ts";
@@ -42,7 +42,7 @@ const GOOD_FOR = 60, GOOD_FOR_READING = 300;
 /** What each call does, for a wallet's owner to read. */
 const DOES: Record<string, string> = {
   create_hunt: "open your hunt and lock its prizes in", join: "join the hunt", claim: "claim this star", settle: "claim this star as your home", dedicate: "dedicate your star",
-  hint: "give the hint", reveal: "reveal the hidden star", refund: "take back the prizes nobody won", meet: "join your two stars", solve: "send your answer and collect your prize",
+  hint: "give the hint", reveal: "reveal the hidden star", refund: "take back the prizes nobody won", meet: "join your two stars", share: "let your wallet sign for this account too", retire: "take over this account for good", solve: "send your answer and collect your prize",
 };
 /** The longest wait for one answer, and for the faucet, which makes a transaction of its own. */
 const PATIENT_MS = 25_000, FAUCET_MS = 45_000;
@@ -152,6 +152,29 @@ export class Stellar implements Chain {
       .sort((a, b) => b.ledger - a.ledger);
   }
 
+  async keys(accounts: string[]): Promise<(Keys | null)[]> {
+    const pages = Array.from({ length: Math.ceil(accounts.length / PAGE) }, (_, i) => accounts.slice(i * PAGE, (i + 1) * PAGE));
+    const found = new Map((await Promise.all(pages.map((page) => this.#server.getLedgerEntries(...page.map(accountKey))))).flatMap((p) => p.entries.map((e) => [e.key.toXDR("base64"), e.val] as const)));
+    return accounts.map((a) => {
+      const entry = found.get(accountKey(a).toXDR("base64"));
+      if (entry?.type !== "account") return null;
+      // The first byte of its thresholds is the weight of the key it was made with.
+      return { own: entry.account.thresholds.value[0] > 0, others: entry.account.signers.flatMap((s) => (s.key.type === "signerKeyTypeEd25519" && s.weight ? [StrKey.encodeEd25519PublicKey(s.key.ed25519.value)] : [])) };
+    });
+  }
+
+  /** Stellar's history service keeps this list for every key, so an account can be
+   *  found by the wallet it was handed to. */
+  async heldBy(key: string) {
+    const answer = await fetch(`${this.#net.horizon}/accounts?signer=${key}&order=desc&limit=50`, { signal: AbortSignal.timeout(PATIENT_MS) });
+    if (!answer.ok) throw new Error(`accounts: ${answer.status}`);
+    const all: { id: string; signers: { key: string; weight: number }[] }[] = (await answer.json())._embedded.records;
+    return all.filter((a) => a.id !== key).map((a) => {
+      const live = a.signers.filter((s) => s.weight).map((s) => s.key);
+      return { address: a.id, keys: { own: live.includes(a.id), others: live.filter((k) => k !== a.id) } };
+    });
+  }
+
   star = (star: Place) => this.#ask<Told>("star", i32(star.x), i32(star.y));
 
   async certificate(star: Place): Promise<string | null> {
@@ -191,6 +214,11 @@ export class Stellar implements Chain {
     }
   }
 
+  // Any account on Stellar can have several keys, and its own can be retired. No
+  // contract is involved, and the account keeps its address and all it holds.
+  share = (owner: Signer, key: string) => this.#sendCall(owner, Operation.setOptions({ signer: { ed25519PublicKey: key, weight: 1 } }), DOES.share, false);
+  retire = (keeper: Signer) => this.#sendCall(keeper, Operation.setOptions({ masterWeight: 0 }), DOES.retire, false);
+
   async createHunt(organiser: Signer, r: Rules) {
     const rules = struct({
       title: text(r.title), clue: text(r.clue), lock: bytes(r.lock), token: who(Asset.native().contractId(this.#net.passphrase)),
@@ -226,7 +254,7 @@ export class Stellar implements Chain {
 
   async invite(player: Signer, hunt: number, life = CODE_LIFE): Promise<string> {
     const { sequence } = await this.#server.getLatestLedger();
-    return invite(player.publicKey(), player.approve, this.contract, hunt, sequence + life, this.#net.passphrase);
+    return invite(player.publicKey(), player.approve, this.contract, hunt, sequence + life, this.#net.passphrase, player.by());
   }
 
   /** The code is the other person's signature. The sender's own comes with the transaction. */
@@ -294,6 +322,7 @@ export class Stellar implements Chain {
         if (!there) {
           const { status, errorResult } = await this.#server.sendTransaction(call);
           if (errorResult?.result.type === "txInsufficientBalance") throw new Refusal(0, "This account has run out of test money.");
+          if (errorResult?.result.type === "txBadAuth") throw new Refusal(0, RETIRED);
           there = status === "PENDING" || status === "DUPLICATE";
           if (!there && !dropped) return null;
         }
@@ -312,12 +341,13 @@ export class Stellar implements Chain {
   /** Has a call done, and gives its answer. In a crowd, another call can change
    *  something between preparing and landing; then Stellar drops this one whole,
    *  so it is safe to prepare it afresh and try again. A wallet's owner is not
-   *  asked twice for one tap: they hear of it, and can tap again. */
-  async #sendCall(signer: Signer, call: xdr.Operation, what: string): Promise<Receipt & { value: unknown }> {
+   *  asked twice for one tap: they hear of it, and can tap again. `contract`:
+   *  whether it calls one, and so has to be run through first. */
+  async #sendCall(signer: Signer, call: xdr.Operation, what: string, contract = true): Promise<Receipt & { value: unknown }> {
     const watch = new Stopwatch();
     for (let left = TRIES; ; left--) {
       const draft = this.#build(await this.#payer(signer.publicKey()), call, signer.asks ? GOOD_FOR_READING : GOOD_FOR);
-      const ready = await watch.pausedFor(signer.sign(await this.#prepare(draft), what));
+      const ready = await watch.pausedFor(signer.sign(contract ? await this.#prepare(draft) : draft, what));
       const done = await this.#deliver(ready);
       if (done?.status === rpc.Api.GetTransactionStatus.SUCCESS)
         return { hash: hashOf(ready), seconds: watch.seconds(), fee: charged(done), value: done.returnValue && scValToNative(done.returnValue) };
@@ -343,6 +373,7 @@ class Stopwatch {
   }
 }
 
+const accountKey = (address: string) => xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }));
 const hashOf = (call: Transaction) => Array.from(call.hash(), (b) => b.toString(16).padStart(2, "0")).join("");
 const charged = (done: rpc.Api.GetSuccessfulTransactionResponse) => Number(done.resultXdr.feeCharged) / 1e7;
 

@@ -18,7 +18,7 @@ import { dedication } from "./dedicate.ts";
 import { askToTilt, buzz, tilt, tiltNeedsAsking } from "./device.ts";
 import { tank } from "./fuel.ts";
 import { Helm } from "./helm.ts";
-import { openChain, openGalaxy } from "./live.ts";
+import { openChain, openGalaxy, MEET } from "./live.ts";
 import { pulse } from "./pulse.ts";
 import { floating } from "./floating.ts";
 import { ignite } from "./moments.ts";
@@ -1432,7 +1432,7 @@ async function boot() {
   const bare = location.hash.match(/^#\/(play|run|screen|report)\/?$/)?.[1];
   if (bare) history.replaceState(null, "", bare === "play" ? location.pathname + location.search : bare === "run" ? "#/organise" : "#/events");
   // someone's code opens the hunt with them waiting in it, and is not left in the address bar: it works once
-  const scanned = location.hash.match(/^#\/meet\/(\d{1,9})\/([\w-]{144})$/);
+  const scanned = location.hash.match(MEET);
   if (scanned) history.replaceState(null, "", `#/play/${scanned[1]}`);
   const found = location.hash.match(HUNT), route = found && ([found[0], found[1] ?? found[3], found[2] ?? found[4]] as const);
   if (route) document.body.classList.add("hunting");

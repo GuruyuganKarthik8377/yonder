@@ -10,7 +10,7 @@ import { Galaxy } from "yonder-kit/galaxy";
 import { keyAt, lockFor, opens, sign } from "yonder-kit/hunt";
 import { NETWORK, XLM } from "../src/config.ts";
 import type { Receipt } from "../src/chain.ts";
-import { OLD_CODE, Refusal, spot, USED_CODE } from "../src/chain.ts";
+import { OLD_CODE, Refusal, RETIRED, spot, USED_CODE } from "../src/chain.ts";
 import { meetings } from "../src/crew.ts";
 import { keyed } from "../src/signer.ts";
 import { Stellar } from "../src/stellar.ts";
@@ -41,7 +41,7 @@ await timed("fund organiser", chain.fund(organiser.publicKey()));
 await timed("fund player", chain.fund(ana.publicKey()));
 const stars = survey(galaxy, await patchFor(organiser.publicKey(), title));
 const star = stars.find((s) => s.planets.length === 4)!, said = suggest(stars, star);
-const endsAt = Math.floor(Date.now() / 1000) + 85, terms = { organiser: organiser.publicKey(), title, endsAt };
+const endsAt = Math.floor(Date.now() / 1000) + 120, terms = { organiser: organiser.publicKey(), title, endsAt };
 const lock = await lockFor(terms, star.x, star.y);
 const { id } = await step("create hunt", chain.createHunt(organiser, { title, clue: clue(say(star, said)), lock, prize: 5n * XLM, places: 2, endsAt, minStars: 0, listed: true }));
 
@@ -77,6 +77,23 @@ await assert.rejects(chain.meet(cem, id, await chain.invite(ana, id === 0 ? 1 : 
 await assert.rejects(chain.meet(ana, id, await chain.invite(ben, id)), (e) => e instanceof Refusal && e.code === 22);
 await assert.rejects(chain.meet(ana, id, await chain.invite(ana, id)), (e) => e instanceof Refusal && e.code === 24);
 assert.deepEqual(meetings((await chain.snapshot(id))!.crew).map((m) => m.map((p) => p.nickname)), [["Ana", "Ben"]]);
+
+// Ben hands his guest account to a wallet's key. The account keeps its star, and only the key changes.
+const purse = Keypair.random(), kept = keyed(purse, ben.publicKey());
+await assert.rejects(chain.retire(kept), (e) => e instanceof Refusal, "a key that was not let in");
+await step("let wallet in", chain.share(ben, purse.publicKey()));
+assert.deepEqual(await chain.keys([ben.publicKey(), purse.publicKey()]), [{ own: true, others: [purse.publicKey()] }, null]);
+await step("wallet takes over", chain.retire(kept));
+assert.deepEqual(await chain.keys([ben.publicKey(), ana.publicKey()]), [{ own: false, others: [purse.publicKey()] }, { own: true, others: [] }]);
+await assert.rejects(chain.dedicate(ben, stars[0], "Mine"), (e) => e instanceof Refusal);
+const bens = (await chain.snapshot(id))!.crew[1].home!;
+await assert.rejects(chain.dedicate(ben, bens, "The old key"), (e) => e instanceof Refusal && e.message === RETIRED);
+await step("dedicate, kept", chain.dedicate(kept, bens, "Still mine"));
+await step("meet, kept shows", chain.meet(cem, id, await chain.invite(kept, id)));
+const dan = keyed(Keypair.random());
+await chain.fund(dan.publicKey()), await chain.join(dan, id, "Dan"), await chain.settle(dan, id, stars.filter((s) => s !== home && s !== star)[45]);
+await step("meet, kept scans", chain.meet(kept, id, await chain.invite(dan, id)));
+assert.deepEqual((await chain.heldBy(purse.publicKey())).map((a) => [a.address, a.keys.own]), [[ben.publicKey(), false]]);
 
 const key = await keyAt(terms, star.x, star.y);
 await assert.rejects(chain.solve(ana, id, sign(key, contract, id, organiser.publicKey())), "a copied answer");

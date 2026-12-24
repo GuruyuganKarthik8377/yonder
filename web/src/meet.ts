@@ -8,7 +8,7 @@ import { plain, spot } from "./chain.ts";
 import { strangers } from "./crew.ts";
 import { buzz } from "./device.ts";
 import { LEDGER_MS } from "./config.ts";
-import { pageUrl } from "./live.ts";
+import { pageUrl, MEET } from "./live.ts";
 import type { Scanner } from "./scan.ts";
 import type { Hand } from "./pieces.ts";
 import { button, link, progress, written } from "./sheet.ts";
@@ -23,8 +23,6 @@ const FRESH = 60;
  *  and is taken off show after four. In ledgers, and in seconds. */
 const LONG_LIFE = 60, LONG_FRESH = 240;
 
-/** A code's address, as the QR shows it: the hunt, then the code. */
-export const MEET = /#\/meet\/(\d{1,9})\/([\w-]{144})$/;
 
 type Me = Hunter & { home: Place };
 interface Table {

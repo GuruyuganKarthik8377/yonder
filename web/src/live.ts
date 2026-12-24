@@ -30,6 +30,9 @@ export async function openChain(galaxy: Galaxy): Promise<{ chain: Chain; rehears
 /** The address of a page of this site. */
 export const pageUrl = (path: string) => `${location.origin}${location.pathname}${import.meta.env.DEV && location.search.includes("rehearsal") ? "?rehearsal" : ""}#/${path}`;
 
+/** A code's address, as the QR shows it: the hunt, then the code. */
+export const MEET = /#\/meet\/(\d{1,9})\/([\w-]{144}(?:[\w-]{43})?)$/;
+
 export interface Patch {
   centre: Place;
   stars: System[];

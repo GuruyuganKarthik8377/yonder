@@ -91,6 +91,14 @@ export interface News extends Place {
   ledger: number;
 }
 
+/** Who can sign for an account. */
+export interface Keys {
+  /** Whether the key it was made with still works. */
+  own: boolean;
+  /** Every other key that does. */
+  others: string[];
+}
+
 /** A finished transaction. */
 export interface Receipt {
   hash: string;
@@ -121,6 +129,15 @@ export interface Chain {
   certificate(star: Place): Promise<string | null>;
   /** Makes an account and fills it with test money. */
   fund(address: string): Promise<void>;
+  /** The keys of these accounts; null for one that doesn't exist. */
+  keys(accounts: string[]): Promise<(Keys | null)[]>;
+  /** The accounts that a key can sign for, besides its own. */
+  heldBy(key: string): Promise<{ address: string; keys: Keys }[]>;
+  /** Lets another key sign for the owner's account too. */
+  share(owner: Signer, key: string): Promise<Receipt>;
+  /** Retires the key an account was made with. The key that takes over has to sign
+   *  this itself, so an account can't be handed to a key that doesn't work. */
+  retire(keeper: Signer): Promise<Receipt>;
   createHunt(organiser: Signer, rules: Rules): Promise<Receipt & { id: number }>;
   join(player: Signer, hunt: number, nickname: string): Promise<Receipt>;
   claim(pilot: Signer, star: Place): Promise<Receipt>;
@@ -176,6 +193,9 @@ export const REFUSALS: Record<number, string> = {
 /** What Stellar itself refuses about a code, before the contract is asked. */
 export const USED_CODE = "That code has been used. Ask for a new one: it changes by itself.";
 export const OLD_CODE = "That code has run out. Ask for a new one: it changes by itself.";
+
+/** The guest's key no longer works for the account. */
+export const RETIRED = "This account was handed to a wallet, so the key in this browser no longer works for it.";
 
 /** An error whose message is fit to show as it is. */
 export class Refusal extends Error {

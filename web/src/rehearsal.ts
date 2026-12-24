@@ -3,10 +3,10 @@
 // Only the development server offers it.
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { answer } from "yonder-kit/hunt";
-import { CODE_LIFE, genuine, invite, inviter, lastLedger } from "yonder-kit/meet";
-import { OLD_CODE, Refusal, spot, USED_CODE } from "./chain.ts";
+import { CODE_LIFE, genuine, invite, inviter, lastLedger, signedBy } from "yonder-kit/meet";
+import { OLD_CODE, Refusal, RETIRED, spot, USED_CODE } from "./chain.ts";
 import { LEDGER_MS, NETWORK } from "./config.ts";
-import type { Chain, Discovery, Gathering, Hunter, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
+import type { Chain, Discovery, Gathering, Hunter, Keys, Pilot, Place, Receipt, Rules, Snapshot } from "./chain.ts";
 import type { Signer } from "./signer.ts";
 
 interface Saved {
@@ -17,6 +17,8 @@ interface Saved {
   pilots: Record<string, { stars: number; home: Place }>;
   /** Codes that have been used. */
   codes?: string[];
+  /** Accounts that have been handed to another key. */
+  keys?: Record<string, Keys>;
 }
 type Store = Pick<Storage, "getItem" | "setItem">;
 
@@ -84,6 +86,20 @@ export class Rehearsal implements Chain {
   fund = async () => new Promise<void>((r) => setTimeout(r, this.#delay));
   link = () => "";
 
+  #keys = (s: Saved, account: string): Keys => s.keys?.[account] ?? { own: true, others: [] };
+  keys = async (accounts: string[]) => accounts.map((a) => this.#keys(this.#load(), a));
+  heldBy = async (key: string) => Object.entries(this.#load().keys ?? {}).filter(([, k]) => k.others.includes(key)).map(([address, keys]) => ({ address, keys }));
+  share = (owner: Signer, key: string) => this.#change((s) => {
+    const account = owner.publicKey(), { own, others } = this.#keys(s, account);
+    if (!own) throw new Refusal(0, RETIRED);
+    s.keys = { ...s.keys, [account]: { own, others: [...new Set([...others, key])] } };
+  });
+  retire = (keeper: Signer) => this.#change((s) => {
+    const account = keeper.publicKey(), { others } = this.#keys(s, account);
+    if (!others.includes(keeper.by())) throw new Refusal(0, RETIRED);
+    s.keys = { ...s.keys, [account]: { own: false, others } };
+  });
+
   async createHunt(organiser: Signer, r: Rules) {
     const { value, ...receipt } = await this.#change((s, now) => {
       if (r.endsAt <= now || r.endsAt - now > 30 * 86400) throw new Refusal(6);
@@ -128,11 +144,13 @@ export class Rehearsal implements Chain {
   });
 
   #ledger = () => Math.floor(Date.now() / LEDGER_MS);
-  invite = (player: Signer, id: number, life = CODE_LIFE) => invite(player.publicKey(), player.approve, this.contract, id, this.#ledger() + life, NETWORK.passphrase);
+  invite = (player: Signer, id: number, life = CODE_LIFE) => invite(player.publicKey(), player.approve, this.contract, id, this.#ledger() + life, NETWORK.passphrase, player.by());
   meet = (player: Signer, id: number, code: string) => this.#change((s, now) => {
     const [a, b] = [inviter(code), player.publicKey()];
     if (a === b) throw new Refusal(24);
     if (!genuine(code, this.contract, id, NETWORK.passphrase) || this.#ledger() > lastLedger(code)) throw new Refusal(0, OLD_CODE);
+    const keys = this.#keys(s, a), by = signedBy(code);
+    if (by === a ? !keys.own : !keys.others.includes(by)) throw new Refusal(0, OLD_CODE);
     if (s.codes?.includes(code)) throw new Refusal(0, USED_CODE);
     const h = open(s, id, now), [host, guest] = [a, b].map((address) => h.crew.find((p) => p.address === address));
     if (!host || !guest) throw new Refusal(10);

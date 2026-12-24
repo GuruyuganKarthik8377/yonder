@@ -58,22 +58,26 @@ export const leave = async () => void (await soon((await varial()).disconnect().
 export class Wallet implements Signer {
   readonly asks = true;
   #address: string;
+  #account: string;
   #kit: () => Promise<Kit>;
   #waiting: typeof whileAsking;
 
-  constructor(address: string, kit = varial, waiting = whileAsking) {
+  /** `account`: the account it signs for, if that is one it was handed rather than its own. */
+  constructor(address: string, account = address, kit = varial, waiting = whileAsking) {
     this.#address = address;
+    this.#account = account;
     this.#kit = kit;
     this.#waiting = waiting;
   }
 
-  publicKey = () => this.#address;
+  publicKey = () => this.#account;
+  by = () => this.#address;
 
   async sign(call: Transaction, what: string): Promise<Transaction> {
     const { signedTxXdr } = await this.#ask(what, (kit, wanted) => kit.signTransaction(call.toXDR(), wanted));
     if (!signedTxXdr) throw no({ code: 0, message: "no signature" });
     const signed = TransactionBuilder.fromXDR(signedTxXdr, NETWORK.passphrase) as Transaction, hash = call.hash();
-    // Only the very transaction that was asked for, signed by this account, may be sent.
+    // Only the very transaction that was asked for, signed by this key, may be sent.
     if (!this.#signed(hash, signed.signatures.map((s) => s.signature.value)) || !same(signed.hash(), hash)) throw this.#other();
     return signed;
   }
