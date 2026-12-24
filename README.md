@@ -17,11 +17,37 @@ already have one can play with it.
    transaction.
 6. **The host keeps a report** that anyone can check, and the event keeps its place on a map of
    every event, as the constellation its people made: who met whom.
+7. **They keep their account.** Afterwards a player can hand it to their own wallet. Its address,
+   star and prize stay as they are, and only the key changes.
 
 **Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
 contract is on Stellar's test network
 ([CCVAC4SU...](https://stellar.expert/explorer/testnet/contract/CCVAC4SUS2DHWCJ5OJVALCGOKZTKHFBYAO6EJDKECN45DLBMQVV555E3)),
 and the site plays whole hunts on it. The final copy is not deployed yet.
+
+## Why Stellar
+
+Flying the lander and playing the Daily Star don't need a blockchain, and we don't pretend they do.
+The event does. Its whole purpose is a newcomer's first real transactions, and each part of it rests
+on something that an ordinary game's server could not offer:
+
+| In the room | On a game's own server | On Stellar |
+|---|---|---|
+| **The prize** | You trust the host to pay | The contract holds it before anyone joins, and pays whoever proves they found the star, at once. The host can't refuse or take it back early ([how](#how-a-hidden-star-stays-hidden)) |
+| **Meeting someone** | A row that the server's owner can write or delete | Two signatures, checked by Stellar. Nobody can add a meeting that both did not sign ([how](#how-two-people-meet)) |
+| **The host's report** | The host's word | Anyone can read the same records and get the same numbers |
+| **What you take home** | An account that lasts as long as the game's server | An account that is yours. You can hand it to your own wallet, and it doesn't depend on our site ([how](#keeping-a-guest-account)) |
+
+And it uses what Stellar in particular is good at:
+
+- **Accounts can change their keys.** That is what lets a guest start in seconds with no wallet, and
+  still keep everything later. The certificates can never be moved, so without this they would be
+  stuck with a key in one browser.
+- **Permission can be signed ahead of time.** A meeting code *is* a Stellar authorization entry,
+  small enough for a QR code, so two phones need no server between them.
+- **A ledger closes about every five seconds, for a small fraction of an XLM.** A room full of people
+  can wait for that, and a host can pay for it. Planets move one day with every ledger.
+- **Records have a lifetime that anyone can renew.** That is the light of a claimed star's beacon.
 
 ## What works today
 
@@ -156,8 +182,9 @@ letters, digits and punctuation.
 There is no server to introduce them, so the code on the first phone has to carry a signature.
 
 1. The first player's browser signs one permission: *meet someone, in this hunt, before this
-   ledger*. The QR code holds it, in 108 bytes. It lasts about two minutes, and the page makes a new
-   one every minute. (With a wallet it lasts five, since its owner signs each one.)
+   ledger*. The QR code holds it, in 108 bytes (140 for an account that a wallet took in). It lasts
+   about two minutes, and the page makes a new one every minute. (With a wallet it lasts five, since
+   its owner signs each one.)
 2. The second player's browser checks it, rebuilds Stellar's
    [authorization entry](https://developers.stellar.org/docs/build/guides/transactions/signing-soroban-invocations)
    around it, and sends one transaction signed by its own player.
@@ -279,7 +306,42 @@ code that [a scripted test account used to meet it](https://stellar.expert/explo
 was up [revealed the star](https://stellar.expert/explorer/testnet/tx/4366dc903fd4aba9a0cf4018ad7783579020961a2960785f19e5b3ac3e04f187) and
 [took back the prizes nobody won](https://stellar.expert/explorer/testnet/tx/ec153e5f22823510f61b56696051a424021b99ca95416712919f1db17415a59e).
 This was a test, not a real event. `web/test/wallet.test.ts` covers refusals, wrong accounts and wrong networks
-with a stand-in. Phones can't have the extension, so there everyone is a guest.
+with a stand-in. Phones can't have the extension, so there everyone starts as a guest.
+
+### Keeping a guest account
+
+A guest's key lives in one browser, and is gone if that browser's data is. So a player can hand the
+account to a wallet, in two transactions that use no contract at all:
+
+1. The guest's key lets the wallet's key sign for the account too.
+2. The wallet's key retires the guest's.
+
+**Nobody can be locked out by a mistake.** The wallet signs the second step itself. If it turns out
+that it can't sign for this account, the guest's key still works.
+
+**A phone needs no server for this either.** The computer with the wallet shows a code that holds only
+the wallet's address. The phone does the first step. The computer then finds the account by asking
+Stellar which accounts its wallet can sign for, and does the second.
+
+The host's report counts who kept their account, by reading each account's keys. For someone who runs
+workshops, that is a number to show afterwards that nobody has to take on trust.
+
+On 24 December 2026 a scripted test account on the test network
+[claimed a star at an event](https://stellar.expert/explorer/testnet/tx/6fe7967e4ded5d31ee5f525e292104724fdb212d2e69e310b375d7fe82f240b3),
+[let a second key in](https://stellar.expert/explorer/testnet/tx/35f4fd2d8a1d9ef152092e2f58899fda2561f0efefdb2b34b99d0f49b40adb24),
+[had its own retired by it](https://stellar.expert/explorer/testnet/tx/14058d7f7b247f3900983c3f6ad6b72555a852163517f235ee6baa48737dc5d2), and
+then, with the new key, [dedicated the same star](https://stellar.expert/explorer/testnet/tx/78fa764d1c5dc23023f53da343ba521e0467cf531be2df1bd2f3fecfc26c76bb)
+and [met somebody](https://stellar.expert/explorer/testnet/tx/f91fff9ea7fd00118c113bcd564cd1ea5ee33cbe9e7a48354924cc8ad3eb1e9e). Each change of
+keys cost 0.00001 XLM. `web/test/live.ts` does this every time it runs, and checks that the old key
+is refused.
+
+What to know:
+
+- The pages were tried with a stand-in for the wallet, and not yet with the real extension.
+- The wallet's own window lists the account it was made with, not the one it took in. To play as that
+  one, connect the wallet in Yonder.
+- "Kept" in the report means that an account's first key was retired in favour of another. It can't
+  show that the other belongs to a wallet, or to a different person.
 
 ## Upkeep
 

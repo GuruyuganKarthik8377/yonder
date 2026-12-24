@@ -216,7 +216,11 @@ export class Stellar implements Chain {
 
   // Any account on Stellar can have several keys, and its own can be retired. No
   // contract is involved, and the account keeps its address and all it holds.
-  share = (owner: Signer, key: string) => this.#sendCall(owner, Operation.setOptions({ signer: { ed25519PublicKey: key, weight: 1 } }), DOES.share, false);
+  async share(owner: Signer, key: string) {
+    const weigh = (ed25519PublicKey: string, weight: number) => Operation.setOptions({ signer: { ed25519PublicKey, weight } });
+    const [before] = await this.keys([owner.publicKey()]); // another wallet, let in earlier and never used, goes
+    return this.#sendCall(owner, [...(before?.others ?? []).filter((k) => k !== key).map((k) => weigh(k, 0)), weigh(key, 1)], DOES.share, false);
+  }
   retire = (keeper: Signer) => this.#sendCall(keeper, Operation.setOptions({ masterWeight: 0 }), DOES.retire, false);
 
   async createHunt(organiser: Signer, r: Rules) {
@@ -290,11 +294,10 @@ export class Stellar implements Chain {
 
   #call = (method: string, ...args: xdr.ScVal[]) => new Contract(this.contract).call(method, ...args);
 
-  #build(source: Account, call: xdr.Operation, goodFor = GOOD_FOR) {
-    return new TransactionBuilder(source, { fee: String(Number(BASE_FEE) * 100), networkPassphrase: this.#net.passphrase })
-      .addOperation(call)
-      .setTimebounds(0, Math.floor(now()) + goodFor)
-      .build();
+  #build(source: Account, call: xdr.Operation | xdr.Operation[], goodFor = GOOD_FOR) {
+    const draft = new TransactionBuilder(source, { fee: String(Number(BASE_FEE) * 100), networkPassphrase: this.#net.passphrase });
+    for (const c of [call].flat()) draft.addOperation(c);
+    return draft.setTimebounds(0, Math.floor(now()) + goodFor).build();
   }
 
   /** Runs a call against the latest ledger, so that a refusal costs nothing, and
@@ -343,7 +346,7 @@ export class Stellar implements Chain {
    *  so it is safe to prepare it afresh and try again. A wallet's owner is not
    *  asked twice for one tap: they hear of it, and can tap again. `contract`:
    *  whether it calls one, and so has to be run through first. */
-  async #sendCall(signer: Signer, call: xdr.Operation, what: string, contract = true): Promise<Receipt & { value: unknown }> {
+  async #sendCall(signer: Signer, call: xdr.Operation | xdr.Operation[], what: string, contract = true): Promise<Receipt & { value: unknown }> {
     const watch = new Stopwatch();
     for (let left = TRIES; ; left--) {
       const draft = this.#build(await this.#payer(signer.publicKey()), call, signer.asks ? GOOD_FOR_READING : GOOD_FOR);

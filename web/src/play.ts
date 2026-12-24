@@ -19,8 +19,9 @@ import { ignite } from "./moments.ts";
 import { brought, clockAt, hand, helpers, openings } from "./pieces.ts";
 import { inviter } from "yonder-kit/meet";
 import { connect } from "./connect.ts";
+import { keep } from "./keep.ts";
 import { stayAwake } from "./device.ts";
-import { account, guest, hasGuest, keepNickname, keepStep, nickname, player, ruledOut, ruleOut, trail } from "./session.ts";
+import { account, guest, handedOver, hasGuest, keepNickname, keepStep, nickname, player, ruledOut, ruleOut, trail } from "./session.ts";
 import { about, button, Certificate, colours, link, progress, Sheet, written } from "./sheet.ts";
 import { $, sleep, wash } from "./show.ts";
 import type { Signer } from "./signer.ts";
@@ -62,6 +63,9 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
   const step = () => (over() ? "over" : !me() || !aboard ? "join" : !me()!.home ? "settle" : landed ? "landed" : me()!.place ? "won" : live.hunt.finders >= live.hunt.places ? "full" : "hunt");
   const fail = (e: unknown) => ((error = plain(e)), draw());
   let learning: (() => HTMLElement[]) | null = null, meet: Meeting | null = null;
+  /** Whether a wallet has taken over the account this browser plays as. */
+  let handed = false;
+  if (!key.asks && handedOver()) void chain.keys([address]).then(([k]) => (handed = k?.own === false), () => {});
   /** Whoever showed the code that brought them here, until they have met. */
   const host = () => (scanned ? live.crew.find((p) => p.address === inviter(scanned) && p.address !== address) : undefined);
   const proof = () => receipt && written(chain, receipt);
@@ -344,6 +348,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
       !!friends && h("p", {}, `You met ${plural(friends, "person", "people")} here.`),
       me() && h("div.row", {}, learn()),
       home && mine(),
+      home && !key.asks && !handed && h("p", {}, "This star belongs to an account whose key lives only in this browser. Hand it to your own wallet to keep it. ", link("Keep your account", () => void keep(chain).then((done) => done && location.reload()))),
       h("div.row", {}, h("a", { href: home ? `#${spot(home)}` : "#" }, home ? "Explore from your star" : "Explore Yonder"), h("a", { href: "#/daily" }, "Play today's Daily Star"), h("a", { href: `#/report/${id}` }, "The event's report")),
     ];
   }
@@ -410,7 +415,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
     } else if (now === "hunt" && !found && chosen() && matching([s], filter).length) void visit(s);
   };
 
-  const state = () => JSON.stringify([step(), live.hints.length, me()?.home, me()?.place, me()?.met, meet && live.crew.filter((p) => p.home).length, live.revealed, live.crew.length > 1, step() === "over" && live.crew.length, held()?.have, held() && now() < openings(live.hunt, 2)[0], step() === "hunt" && seek()?.address]);
+  const state = () => JSON.stringify([step(), live.hints.length, me()?.home, me()?.place, me()?.met, meet && live.crew.filter((p) => p.home).length, live.revealed, live.crew.length > 1, handed, step() === "over" && live.crew.length, held()?.have, held() && now() < openings(live.hunt, 2)[0], step() === "hunt" && seek()?.address]);
   let before = state();
   const changed = () => {
     if (state() === before || sheet.querySelector(".busy")) return;

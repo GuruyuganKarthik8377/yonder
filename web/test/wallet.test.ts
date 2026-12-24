@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Account, hash, Keypair, Networks, Operation, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { Transaction } from "@stellar/stellar-sdk";
-import { genuine, invite } from "yonder-kit/meet";
+import { genuine, invite, inviter, signedBy } from "yonder-kit/meet";
 import { Refusal } from "../src/chain.ts";
 import { address, installed, Wallet } from "../src/wallet.ts";
 import type { Kit } from "../src/wallet.ts";
@@ -76,4 +76,14 @@ test("nobody is asked in vain", async () => {
 test("only the transaction that was asked for is sent, signed by the account that was connected", async () => {
   await assert.rejects(standIn({ swaps: change("6") }).wallet.sign(change("5"), ""), says(/another account/));
   await assert.rejects(standIn({ signs: other }).wallet.sign(change("5"), ""), says(/another account/));
+});
+
+test("a wallet signs for an account it was handed, with its own key", async () => {
+  const guest = Keypair.random().publicKey(), { wallet } = standIn({ account: guest });
+  assert.deepEqual([wallet.publicKey(), wallet.by()], [guest, owner.publicKey()]);
+  assert.equal((await wallet.sign(change("5"), "")).signatures.length, 1);
+  const code = await invite(wallet.publicKey(), wallet.approve, CONTRACT, 7, 1060, Networks.TESTNET, wallet.by());
+  assert.ok(genuine(code, CONTRACT, 7, Networks.TESTNET));
+  assert.deepEqual([inviter(code), signedBy(code)], [guest, owner.publicKey()]);
+  await assert.rejects(standIn({ account: guest, signs: other }).wallet.sign(change("5"), ""), says(/another account/));
 });

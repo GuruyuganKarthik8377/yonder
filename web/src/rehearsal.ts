@@ -90,9 +90,9 @@ export class Rehearsal implements Chain {
   keys = async (accounts: string[]) => accounts.map((a) => this.#keys(this.#load(), a));
   heldBy = async (key: string) => Object.entries(this.#load().keys ?? {}).filter(([, k]) => k.others.includes(key)).map(([address, keys]) => ({ address, keys }));
   share = (owner: Signer, key: string) => this.#change((s) => {
-    const account = owner.publicKey(), { own, others } = this.#keys(s, account);
+    const account = owner.publicKey(), { own } = this.#keys(s, account);
     if (!own) throw new Refusal(0, RETIRED);
-    s.keys = { ...s.keys, [account]: { own, others: [...new Set([...others, key])] } };
+    s.keys = { ...s.keys, [account]: { own, others: [key] } };
   });
   retire = (keeper: Signer) => this.#change((s) => {
     const account = keeper.publicKey(), { others } = this.#keys(s, account);

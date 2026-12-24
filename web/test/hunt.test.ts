@@ -131,6 +131,25 @@ test("two people who meet join their stars, once, with a fresh code", async () =
   assert.equal(drawing(crew.map((p) => ({ ...p, met: [] })), centre).bright.length, 2);
 });
 
+test("a guest account is handed to a wallet, and only then does the guest's key stop working", async () => {
+  const { chain, id, stars } = await world(), [guest, ben, cem] = [0, 0, 0].map(() => newcomer());
+  for (const [i, p] of [guest, ben, cem].entries()) await chain.join(p, id, "ABC"[i]), await chain.settle(p, id, stars[i]);
+  const purse = Keypair.random(), mine = guest.publicKey(), kept = keyed(purse, mine), first = Keypair.random().publicKey();
+  await assert.rejects(chain.retire(kept), Refusal); // nobody let this wallet in
+
+  await chain.share(guest, first);
+  await chain.share(guest, purse.publicKey()); // they changed their mind: only the last wallet counts
+  assert.deepEqual(await chain.keys([mine]), [{ own: true, others: [purse.publicKey()] }]);
+  await chain.meet(ben, id, await chain.invite(guest, id)); // halfway, both keys work
+
+  await chain.retire(kept);
+  assert.deepEqual(await chain.heldBy(purse.publicKey()), [{ address: mine, keys: { own: false, others: [purse.publicKey()] } }]);
+  assert.deepEqual(await chain.heldBy(first), []);
+  await assert.rejects(chain.meet(cem, id, await chain.invite(guest, id)), Refusal);
+  await chain.meet(cem, id, await chain.invite(kept, id));
+  assert.equal((await chain.snapshot(id))!.crew[0].met.length, 2);
+});
+
 test("every refusal in the contract has words for a player", () => {
   const source = readFileSync(new URL("../../contracts/yonder/src/error.rs", import.meta.url), "utf8");
   const codes = [...source.matchAll(/^\s+\w+ = (\d+),/gm)].map((m) => Number(m[1]));

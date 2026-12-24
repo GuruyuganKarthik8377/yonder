@@ -33,6 +33,9 @@ export const pageUrl = (path: string) => `${location.origin}${location.pathname}
 /** A code's address, as the QR shows it: the hunt, then the code. */
 export const MEET = /#\/meet\/(\d{1,9})\/([\w-]{144}(?:[\w-]{43})?)$/;
 
+/** The link in the code a computer shows to a phone, to take in its guest account. It holds a wallet's address, and no key. */
+export const KEEP = /#\/keep\/(G[A-Z2-7]{55})$/;
+
 export interface Patch {
   centre: Place;
   stars: System[];

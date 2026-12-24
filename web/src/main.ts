@@ -18,14 +18,14 @@ import { dedication } from "./dedicate.ts";
 import { askToTilt, buzz, tilt, tiltNeedsAsking } from "./device.ts";
 import { tank } from "./fuel.ts";
 import { Helm } from "./helm.ts";
-import { openChain, openGalaxy, MEET } from "./live.ts";
+import { openChain, openGalaxy, KEEP, MEET } from "./live.ts";
 import { pulse } from "./pulse.ts";
 import { floating } from "./floating.ts";
 import { ignite } from "./moments.ts";
 import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, OPENING, plain as spoken, type Line, planetLines, planetQuestion, QUESTIONS, SUPPLY_LINE, warpLine } from "./narration.ts";
 import { asTold, differences, rows, type Row } from "./proof.ts";
 import type { Stage } from "./scene.ts";
-import { account, adopt, carried, daybook, hasGuest, myAddress, useWallet, wallet } from "./session.ts";
+import { account, adopt, carried, daybook, guest, handedOver, hasGuest, kept, letGo, myAddress, useWallet, wallet } from "./session.ts";
 import { copyLink } from "./sheet.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
 import { store } from "./store.ts";
@@ -1081,14 +1081,16 @@ async function walletClick() {
   if (!me) return openModal(canHaveWallet() ? "How will you play?" : "No wallet needed", `${canHaveWallet() ? ways() : `<p>Everything here is free to explore. When you claim your first star, this browser makes you a guest account on Stellar's test network and fills it with free test money.</p>
     <p class="note">The account's key stays in this browser. Test money has no value, so there is nothing to lose. Never keep real money in it. On a computer you can also connect a wallet.</p>`}
     <div class="log__actions"><button class="log__link" data-act="bring">Bring an account from another device</button></div>${badges()}`);
-  if (own) openModal("Your wallet", `<p class="address">${esc(own)}</p><p id="mine"><span class="pending">Reading Stellar</span></p><p class="note" id="walletNow"></p>
-    <p class="note">Connected with ${WALLET}, on ${NETWORK.name}. The wallet keeps your key, and asks you before it signs anything. ${out(about(own), "See it on Stellar", "")}</p>
-    <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="disconnect">Disconnect${hasGuest() ? ", and play as a guest again" : ""}</button></div>${badges()}`), void checkWallet(own);
+  if (own) openModal(kept() ? "Your account" : "Your wallet", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p><p class="note" id="walletNow"></p>
+    <p class="note">${kept() ? `It began as a guest account, and your ${WALLET} wallet ${esc(short(own))} keeps it now, on ${NETWORK.name}.` : `Connected with ${WALLET}, on ${NETWORK.name}. The wallet keeps your key.`} It asks you before it signs anything. ${out(about(me), "See it on Stellar", "")}</p>
+    <div id="held"></div>
+    <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="takein">Take in a guest account</button><button class="log__link" data-act="disconnect">Disconnect${hasGuest() ? ", and play as a guest again" : ""}</button></div>${badges()}`), void checkWallet(own), void listHeld(own, me);
   else openModal("Your guest account", `<p class="address">${esc(me)}</p><p id="mine"><span class="pending">Reading Stellar</span></p>
-    <p class="note">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>
-    ${canHaveWallet() ? `<div class="log__actions"><button class="contact-button" data-act="connect">Connect a wallet</button></div>
-    <p class="note">Play with ${WALLET} instead. This guest account and its stars stay here, and come back when you disconnect.</p>` : ""}
+    <p class="note" id="made">Made by this browser on ${NETWORK.name}. Its key stays here, and its money has no value. ${out(about(me), "See it on Stellar", "")}</p>
+    <div id="keeping"><div class="ways"><section><h3>Keep this account</h3><p>Hand it to your own wallet, and it outlives this browser. Same address, same stars.</p><button class="contact-button" data-act="keep">Keep it</button></section>
+    ${canHaveWallet() ? `<section><h3>Use another account</h3><p>Play as your wallet's own account. This guest stays here, and comes back when you disconnect.</p><button class="contact-button" data-act="connect">Connect a wallet</button></section>` : ""}</div></div>
     <div class="log__actions"><a class="log__link" href="#/sky">See your sky</a><button class="log__link" data-act="carry">Use it on another device</button><button class="log__link" data-act="bring">Bring one here</button></div>${badges()}`);
+  if (!own && handedOver()) void sayKept(me);
   const say = (html: string) => modal.open && document.getElementById("mine") && ($("mine").innerHTML = html);
   try {
     const p: Pilot = await (await chain()).pilot(me);
@@ -1096,6 +1098,29 @@ async function walletClick() {
   } catch (e) {
     say(`<span class="err">${esc(friendly(e))}</span>`);
   }
+}
+/** A guest account that a wallet has taken over since. Its stars can still be looked at from here. */
+async function sayKept(me: string) {
+  const n = dialog, [keys] = await (await chain()).keys([me]).catch(() => [null]);
+  if (!still(n) || keys?.own !== false) return;
+  $("made").innerHTML = `Your wallet ${esc(short(keys.others[0] ?? ""))} keeps this account now, so this browser can't sign for it any more. Play as it on the computer with your wallet. ${out(about(me), "See it on Stellar", "")}`;
+  $("keeping").innerHTML = `<div class="ways"><section><h3>Play here again</h3><p>This browser can make a new guest account whenever you like.</p><button class="contact-button" data-act="newguest">Start a new guest account</button></section></div>`;
+  modal.querySelector<HTMLElement>('[data-act="carry"]')!.hidden = true; // its old key is no use anywhere
+}
+/** The accounts a wallet can play as: its own, and those handed to it. */
+async function listHeld(own: string, me: string) {
+  const n = dialog, held = await (await chain()).heldBy(own).catch(() => []);
+  const others = [own, ...held.filter((a) => !a.keys.own).map((a) => a.address)].filter((a) => a !== me);
+  if (still(n) && others.length) $("held").innerHTML = `<p class="note">Your wallet also signs for ${others.length === 1 ? "this account" : "these accounts"}:</p>
+    <div class="log__actions">${others.slice(0, 8).map((a) => `<button class="log__link" data-act="playas" data-at="${esc(a)}">${esc(short(a))}${a === own ? ", its own" : ""}</button>`).join("")}</div>`;
+}
+/** Runs a dialog that may change who plays here. */
+async function keeping(run: (m: typeof import("./keep.ts"), c: Chain) => Promise<unknown>) {
+  modal.close();
+  const [m, c] = await Promise.all([import("./keep.ts"), chain()]), done = await run(m, c);
+  updateWallet();
+  if (scene === 4) rerenderSystem();
+  if (done) void walletClick();
 }
 /** The account is a key in this browser. A code carries it: nothing is sent anywhere. */
 async function carryModal() {
@@ -1130,6 +1155,7 @@ function howModal() {
   openModal("How to play", `<p><b>Explore.</b> Scroll or press the down arrow to travel. At a star, fly the lander, visit its planets, or claim it: the first to claim a star is its discoverer for good.</p>
     <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once, and the stars everyone claims stay on the <a class="log__link" href="#/events">map of events</a>.</p>
     <p><b>Meet.</b> In a hunt, two people can join their stars: one shows a code, the other scans it, and both sign. The lines show who met whom. In some hunts each of you holds one piece of the clue, and meeting is how you see the rest.</p>
+    <p><b>Keep it.</b> A guest account lives in one browser. Tap your account at the top right to hand it to your own wallet: the same address and stars, with a new key.</p>
     <p><b>Come back.</b> Every day one star is hidden for the whole world to find, in six jumps. <a class="log__link" href="#/daily">Play the Daily Star</a></p>
     <p><b>Look up.</b> Every shooting star is a real transaction on Stellar, seconds old. A long golden one is somebody claiming a star in Yonder.</p>
     <p><b>Catch an alignment.</b> Planets move one day with every ledger. Claim a star as three or more of its planets line up, and its certificate is marked for good.</p>
@@ -1260,6 +1286,15 @@ function onAct(act: string, at?: string, el?: HTMLElement) {
   if (act === "carry") return void carryModal();
   if (act === "bring") return bringModal();
   if (act === "connect") return void connectWallet().then((chosen) => void (chosen && walletClick()));
+  if (act === "keep") return void keeping((m, c) => m.keep(c));
+  if (act === "takein") return void keeping((m, c) => m.takeIn(c));
+  if (act === "playas" || act === "newguest") {
+    if (act === "newguest") letGo(), guest();
+    else useWallet(wallet(), at === wallet() ? null : at);
+    updateWallet();
+    if (scene === 4) rerenderSystem();
+    return void walletClick();
+  }
   if (act === "walletclaim") return void connectWallet().then((chosen) => void (chosen && claim()));
   if (act === "disconnect") {
     void leave();
@@ -1428,6 +1463,9 @@ async function hunt(page: string, id: number | string, scanned = "") {
 async function boot() {
   const brought = location.hash.match(/^#\/carry\/(S[A-Z2-7]{55})$/)?.[1];
   if (brought) history.replaceState(null, "", location.pathname + location.search); // a key has no business in the address bar
+  // the computer with their wallet showed this phone a code
+  const keeper = location.hash.match(KEEP)?.[1];
+  if (keeper) history.replaceState(null, "", location.pathname + location.search);
   // a hunt's page without the hunt's number gives way to the one that leads to it
   const bare = location.hash.match(/^#\/(play|run|screen|report)\/?$/)?.[1];
   if (bare) history.replaceState(null, "", bare === "play" ? location.pathname + location.search : bare === "run" ? "#/organise" : "#/events");
@@ -1437,7 +1475,7 @@ async function boot() {
   const found = location.hash.match(HUNT), route = found && ([found[0], found[1] ?? found[3], found[2] ?? found[4]] as const);
   if (route) document.body.classList.add("hunting");
   // between the journey and a hunt, or from one hunt to another, start afresh: only links within the journey open in place
-  addEventListener("hashchange", () => (route || HUNT.test(location.hash) || /^#\/(carry|meet)\//.test(location.hash) ? location.reload() : linked(true)));
+  addEventListener("hashchange", () => (route || HUNT.test(location.hash) || /^#\/(carry|meet|keep)\//.test(location.hash) ? location.reload() : linked(true)));
   bindCursor();
   void document.fonts.load("500 16px Jost"); // painted on the cockpit's panels, which can't wait for it
   setSound(!isMuted(), false);
@@ -1483,6 +1521,7 @@ async function boot() {
   $("beginBtn").focus({ preventScroll: true });
   linked();
   if (brought) bringModal(brought);
+  if (keeper) void keeping((m, c) => m.handOver(c, keeper));
   if (bare) joinModal();
   setTimeout(readTitle, 1600); // as the letters settle
 }

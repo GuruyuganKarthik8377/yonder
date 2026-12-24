@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { authorizeInvocation, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
-import { approval, byKey, CODE, CODE_LIFE, genuine, invite, inviter, lastLedger, meetCall, permits } from "../src/meet.ts";
+import { approval, byKey, CODE, CODE_LIFE, genuine, invite, inviter, lastLedger, meetCall, permits, signedBy } from "../src/meet.ts";
 
 const CONTRACT = "CABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGCK3", NET = "Test SDF Network ; September 2015";
 const ana = Keypair.random(), signed = () => invite(ana.publicKey(), byKey(ana), CONTRACT, 7, 1000 + CODE_LIFE, NET);
@@ -29,4 +29,15 @@ test("it becomes the very entry Stellar's own library would make", async () => {
   const [a, b] = [ours.toXDR(), theirs.toXDR()];
   assert.equal(a.length, b.length);
   assert.ok(a.filter((byte, i) => byte !== b[i]).length <= 72);
+});
+
+test("a wallet that keeps an account signs its codes, and says with which key", async () => {
+  const purse = Keypair.random(), code = await invite(ana.publicKey(), byKey(purse), CONTRACT, 7, 1000 + CODE_LIFE, NET, purse.publicKey());
+  assert.match(code, CODE);
+  assert.deepEqual([inviter(code), signedBy(code), lastLedger(code)], [ana.publicKey(), purse.publicKey(), 1000 + CODE_LIFE]);
+  assert.ok(genuine(code, CONTRACT, 7, NET));
+  const plain = await signed();
+  assert.deepEqual([plain.length, signedBy(plain)], [144, ana.publicKey()]);
+  // Claiming that the account's own key signed it does not hold up.
+  assert.ok(!genuine(code.slice(0, 144), CONTRACT, 7, NET));
 });
