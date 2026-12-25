@@ -976,7 +976,8 @@ export class Stage {
   private orbits: THREE.LineLoop[] = [];
   /** Viewer switches for the system view; they persist across systems. */
   layers = { orbits: true, zone: true, labels: true };
-  /** A golden line from the star, where its planets last stood in line. */
+  /** A golden line from the star, where its planets last stood in line. Only in the view that has words for it:
+   *  from the lander the planets are off to the side, and it looks like a mistake. */
   private syzygy = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({ color: 0xffcf6a, linewidth: 2.6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   private syzygyAt = -1;
   private alignment: number | null = null;
@@ -994,7 +995,7 @@ export class Stage {
         line.geometry = new LineSegmentsGeometry().setPositions([0, 0, 0, Math.cos(a) * r, 0, -Math.sin(a) * r]);
       }
     }
-    line.visible = this.alignment !== null && this.mode === "system" && !this.follow;
+    line.visible = this.alignment !== null && this.mode === "system" && !this.follow && !this.piloting && !this.exploring;
     if (line.visible) line.material.opacity = 0.85 - (0.6 * (height - this.alignment!)) / ALIGNED_FOR;
   }
   setLayer(name: keyof Stage["layers"], on: boolean) {

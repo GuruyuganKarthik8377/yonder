@@ -203,6 +203,10 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 /* ---------- footer ---------- */
 .site-footer { position: fixed; left: 24px; right: 24px; bottom: 24px; z-index: 5; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; color: #fff; font: 400 14px/1.4 var(--para); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.5; mix-blend-mode: difference; pointer-events: none; transition: opacity 0.2s; }
 .site-footer:hover, .site-footer:focus-within { opacity: 1; }
+/* buttons that need the page to have loaded come in once it has, so that none of them ignores a press */
+:is(#soundBtn, #ccBtn, #skipBtn, #walletBtn, #chainLink, #guideLink) { animation: works 0.7s var(--ease) backwards; }
+body:has(#opening:not(.opening--ready)) :is(#soundBtn, #ccBtn, #skipBtn, #walletBtn, #chainLink, #guideLink) { visibility: hidden; animation: none; }
+@keyframes works { from { opacity: 0; } }
 .site-footer__credits, .site-footer__links { margin: 0; pointer-events: auto; }
 .site-footer__credits { max-width: calc(50vw - 56px); } /* clear of the scroll cue in the middle */
 .site-footer__links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 1.6em; max-width: calc(50vw - 56px); align-items: baseline; }

@@ -447,13 +447,16 @@ function systemData(): string {
 /** Whether a claim would be in time for an alignment, counted down to the second. */
 function alignedLine(): string {
   if (!sys || !clock.ledger || claimState.pending) return "";
+  const now = cosmos.alignment(sys, Math.floor(simH)); // as the scene draws it
   if (disco) {
     const n = cosmos.alignment(sys, disco.ledger);
-    return n ? `Claimed as ${n} planets stood in line. Its certificate says so.` : "";
+    return [n && `Claimed as ${n} planets stood in line. Its certificate says so.`, now && `The gold line joins ${now} planets that are in line now.`].filter(Boolean).join(" ");
   }
   const c = chance(cosmos, sys, clock.now(), 2 * 3_600_000 / LEDGER_MS);
-  if (!c) return "";
-  if (c.open) return `<b>${c.planets} planets are in line.</b> Claim it in the next ${Math.ceil(c.seconds)} s and its certificate says so for good.`;
+  const late = now ? `The gold line joins ${now} planets in line${speed === 1 ? ", but a claim would land too late" : ""}. ` : "";
+  if (!c) return late;
+  if (c.open) return `<b>${c.planets} planets are in line</b>${now ? ", along the gold line" : ""}. Claim it in the next ${Math.ceil(c.seconds)} s and its certificate says so for good.`;
+  if (late) return `${late}Planets line up here again in <b>${clockText(c.seconds)}</b>.`;
   return `${c.planets} planets line up in <b>${clockText(c.seconds)}</b>. Claim it then and its certificate is marked for good.`;
 }
 let wasOpen = false;
