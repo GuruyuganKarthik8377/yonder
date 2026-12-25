@@ -16,7 +16,16 @@ and styling) is by Harihara Srinivas T, first made for the Gno.land version of Y
 | 3D gradient noise in the planet shaders (adapted, public technique) | MIT-style, after Inigo Quilez | https://iquilezles.org/articles/gradientnoise/ |
 | Chapman function approximation in the title's atmosphere (public formula, own code) | formula by Christian Schüler, GPU Pro 3 | http://www.thetenthplanet.de/archives/4519 |
 
-**Sound.** All music and effects are synthesised in the browser. There are no recordings of music.
+**Music.** Both pieces are by Scott Buckley, released under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). www.scottbuckley.com.au
+
+- [Aphelion](https://www.scottbuckley.com.au/library/aphelion/) (`web/public/music/aphelion.m4a`), on the journey.
+- [Simulacra](https://www.scottbuckley.com.au/2025/03/simulacra/) (`web/public/music/simulacra.m4a`), at the ring station.
+
+We changed them to smaller files, and the site evens out their volume, fades between them and starts
+the second one's climax as the asteroid strikes. The MIT licence of the code does not cover them.
+
+**Sound effects** are synthesised in the browser.
 
 **Voices.** The recordings in `web/public/voice/` are AI-generated speech, made with ElevenLabs on a
 paid plan, which allows commercial use. They use three of its own default voices: George and Lily

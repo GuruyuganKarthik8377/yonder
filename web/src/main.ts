@@ -1182,6 +1182,7 @@ function howModal() {
     <p><b>Look up.</b> Every shooting star is a real transaction on Stellar, seconds old. A long golden one is somebody claiming a star in Yonder.</p>
     <p><b>Catch an alignment.</b> Planets move one day with every ledger. Claim a star as three or more of its planets line up, and its certificate is marked for good.</p>
     <p class="note">It all runs on ${NETWORK.name}, where money is free and has no value.</p>
+    <p class="note">Music: ${out("https://www.scottbuckley.com.au/library/aphelion/", "Aphelion", "")} and ${out("https://www.scottbuckley.com.au/2025/03/simulacra/", "Simulacra", "")} by Scott Buckley, released under ${out("https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0", "")}. Made smaller for the web, and mixed as you play.</p>
     <div class="log__actions"><a class="contact-button" href="#/organise">Host a star hunt</a><button class="log__link" data-act="joinhunt">Join a hunt</button>${tiltNeedsAsking() ? `<button class="log__link" data-act="tilt">Tilt to look around</button>` : ""}</div>`);
 }
 function joinModal() {

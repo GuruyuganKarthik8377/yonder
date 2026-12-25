@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { shipSay } from "./voice.ts";
-import { bumpSound, dockMusic, engineSound, initAudio, latchSound, strikeSound } from "./audio.ts";
+import { bumpSound, dockMusic, engineSound, initAudio, latchSound, readyDock, strikeSound } from "./audio.ts";
 import { award, landedOn } from "./badges.ts";
 import { SCALE } from "./cabin.ts";
 import { Cockpit } from "./cockpit.ts";
@@ -799,6 +799,7 @@ export class Pilot {
     this.hud = hud;
     if (this.state === "docked") this.reset();
     initAudio(); // inside the click that started Pilot mode, so the browser allows sound
+    readyDock();
     this.sound = engineSound();
     const on = <K extends keyof WindowEventMap>(t: EventTarget, type: K, fn: (e: WindowEventMap[K]) => void) => {
       t.addEventListener(type, fn as EventListener);

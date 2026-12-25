@@ -1,6 +1,5 @@
-// Every sound but the voices is synthesized here, and shares one master volume.
-// On a developer's own machine, music.mp3 and docking.mp3 in web/local-media/
-// (kept out of git) play in place of the drone. The built site has none of this.
+// The music is two recordings by Scott Buckley (see CREDITS.md); the voices are in voice.ts.
+// Every other sound is synthesized here, and shares one master volume with the music.
 import { store } from "./store.ts";
 
 let ctx: AudioContext | null = null;
@@ -15,7 +14,7 @@ export const isMuted = () => muted;
 export function initAudio() {
   if (ctx) {
     if (ctx.state === "suspended") void ctx.resume();
-    return;
+    return follow();
   }
   ctx = new AudioContext();
   master = ctx.createGain();
@@ -26,8 +25,8 @@ export function initAudio() {
   music = ctx.createGain();
   music.gain.value = 0;
   music.connect(score);
-  if (import.meta.env.DEV) theme(), dockTrack();
-  else drone();
+  theme();
+  dockTrack();
   loadCrash();
   level(2); // fade in, to the lower level if someone is already speaking
 }
@@ -35,7 +34,10 @@ export function initAudio() {
 export function setMuted(m: boolean, keep = true) {
   muted = m;
   if (keep) store.setItem("yonder.muted", m ? "1" : "0");
-  if (ctx) master.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.1);
+  if (!ctx) return;
+  master.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.1);
+  if (m) setTimeout(follow, 500); // once it has faded out
+  else follow();
 }
 
 let ducked = false;
@@ -50,31 +52,35 @@ function level(sec: number) {
   dockGain?.gain.setTargetAtTime(docking ? DOCKING * (ducked ? 0.4 : 1) : 0, ctx.currentTime, sec);
 }
 
-// --- Tracks on this machine only ---
-const DOCKING = 0.9, DOCK_FROM = 130; // seconds into the docking track
+// --- The recordings. Neither is fetched, nor plays on, while nobody could hear it. ---
+const HIT = 52.1; // seconds into the docking track: the whole orchestra comes in
+const DOCKING = 0.9;
 let docking = false, approaching = false, dockStop = 0;
-let dockEl: HTMLAudioElement | null = null; // null: no track, the pulse plays instead
+let journey: HTMLAudioElement | null = null; // null: it could not be loaded, the drone plays instead
+let dockEl: HTMLAudioElement | null = null; // null: it could not be loaded, the pulse plays instead
 let dockGain: GainNode | null = null;
-/** The main theme, or the drone when there is no file. */
+const audible = () => !muted && !document.hidden;
+
+function recording(file: string) {
+  const a = new Audio();
+  a.preload = "none";
+  a.src = `${import.meta.env.BASE_URL}music/${file}.m4a`;
+  return a;
+}
 function theme() {
-  const a = new Audio("/local-media/music.mp3");
+  const a = (journey = recording("aphelion"));
   a.loop = true;
-  let failed = false;
-  const fallback = () => {
-    if (!failed) drone();
-    failed = true;
-  };
-  a.addEventListener("error", fallback, { once: true });
+  a.addEventListener("error", () => ((journey = null), drone()), { once: true });
   even(a).connect(music);
-  a.play().catch(fallback);
+  document.addEventListener("visibilitychange", follow);
+  follow();
 }
 function dockTrack() {
-  const a = (dockEl = new Audio(`/local-media/docking.mp3#t=${DOCK_FROM}`));
-  a.preload = "metadata";
+  const a = (dockEl = recording("simulacra"));
   a.addEventListener("error", noDockTrack);
   a.addEventListener("ended", () => {
-    a.currentTime = DOCK_FROM;
-    if (approaching) void a.play().catch(noDockTrack);
+    a.currentTime = 0;
+    if (approaching) startDock(a);
   });
   dockGain = gain(0);
   even(a).connect(dockGain).connect(score);
@@ -85,22 +91,32 @@ function noDockTrack() {
   approaching = docking = false;
   level(0.5);
 }
+/** Play what should be heard now, and rest what can't be. A play() cut short by a pause is no failure. */
+function follow() {
+  if (!audible()) return journey?.pause(), dockEl?.pause();
+  journey?.play().catch(() => {});
+  if (dockEl && approaching) startDock(dockEl);
+}
+/** Somebody is taking the controls: have the docking track ready by the time they reach the station. */
+export function readyDock() {
+  if (dockEl && audible()) dockEl.preload = "auto";
+}
+function startDock(a: HTMLAudioElement) {
+  if (audible()) a.play().then(() => {
+    if (!approaching) return;
+    docking = true;
+    level(0.5);
+  }, () => {});
+}
 /** Safe to call every frame. Turned on again before it has faded out, the track carries on; after that it starts over. */
 function playDockTrack(a: HTMLAudioElement, on: boolean) {
   if (on === approaching) return;
   approaching = on;
   clearTimeout(dockStop);
-  if (on) {
-    a.play().then(() => {
-      if (!approaching) return;
-      docking = true;
-      level(0.5);
-    }).catch(() => approaching && noDockTrack());
-  } else {
-    docking = false;
-    level(1.5);
-    dockStop = window.setTimeout(() => (a.pause(), (a.currentTime = DOCK_FROM)), 7000); // once faded out
-  }
+  if (on) return startDock(a);
+  docking = false;
+  level(1.5);
+  dockStop = window.setTimeout(() => (a.pause(), (a.currentTime = 0)), 7000); // once faded out
 }
 /** Lifts the soft parts and holds the loud ones, so the music is always there. */
 function even(a: HTMLAudioElement) {
@@ -115,7 +131,7 @@ function even(a: HTMLAudioElement) {
 let pulse: GainNode | null = null; // the docking pulse, silent until an approach
 /** On an approach to the port, a slow heartbeat of a chord joins the drone. Safe to call every frame. */
 export function dockMusic(on: boolean) {
-  if (import.meta.env.DEV && dockEl) return playDockTrack(dockEl, on);
+  if (dockEl) return playDockTrack(dockEl, on);
   if (!ctx || (!pulse && !on)) return;
   if (!pulse) {
     const c = ctx, beat = gain(0.5), low = filter("lowpass", 900);
@@ -412,6 +428,7 @@ function loadCrash() {
 
 /** The asteroid hitting the station. */
 export function strikeSound() {
+  if (dockEl) dockEl.currentTime = HIT; // the orchestra comes down with it
   if (!ctx || !crash.length) return;
   const n = ctx.createBufferSource(), g = ctx.createGain();
   n.buffer = crash[0];

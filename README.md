@@ -382,4 +382,4 @@ stars are the same ones. [CREDITS.md](CREDITS.md) lists what others made, includ
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The music and the voices have their own terms, listed in [CREDITS.md](CREDITS.md).
