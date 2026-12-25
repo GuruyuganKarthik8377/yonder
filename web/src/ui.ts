@@ -28,16 +28,22 @@ export function raiseCursor() {
 /** GABCD…WXYZ */
 export const short = (address: string) => (address.length > 12 ? `${address.slice(0, 5)}…${address.slice(-4)}` : address);
 
-/** After this long without an answer, say why nothing seems to happen. */
+/** After this long without an answer, say why nothing seems to happen. Nine
+ *  seconds is ordinary for a few steps that each wait for a ledger, and it is
+ *  just as often the room's Wi-Fi, so neither message says whose fault it is. */
 export const PATIENCE = 9000;
-export const SLOW = "Stellar is slow right now. This is still going, so keep the page open.";
+const LONG = 3 * PATIENCE;
+export const WAITING = "Still going. Stellar closes a ledger about every five seconds, and each step waits for one.";
+export const LATE = "This is taking longer than usual. It's still going, so keep the page open.";
 
 /** Set while a wallet waits for its owner: nothing is slow then. */
 export const patient = { with: 0 };
-/** Calls `tell` once something has taken too long, unless it is stopped first. */
-export function whenSlow(tell: () => void): () => void {
-  let timer = setTimeout(function look() {
-    patient.with ? (timer = setTimeout(look, PATIENCE)) : tell();
+/** Gives `tell` something to say when a wait gets long, and again if it goes on, unless it is stopped first. */
+export function whenSlow(tell: (words: string) => void): () => void {
+  let waited = 0, timer = setTimeout(function look() {
+    if (!patient.with) waited += PATIENCE;
+    if (!patient.with && (waited === PATIENCE || waited === LONG)) tell(waited === LONG ? LATE : WAITING);
+    if (waited < LONG) timer = setTimeout(look, PATIENCE);
   }, PATIENCE);
   return () => clearTimeout(timer);
 }
@@ -50,7 +56,7 @@ export async function busy(button: HTMLButtonElement, doing: string, work: (say:
   for (const b of [button, ...beside]) b.disabled = true;
   button.classList.add("busy");
   button.textContent = doing;
-  const slow = h("p.slow", { role: "status" }, SLOW), stop = whenSlow(() => (button.closest(".row") ?? button).after(slow));
+  const slow = h("p.slow", { role: "status" }), stop = whenSlow((words) => ((slow.textContent = words), (button.closest(".row") ?? button).after(slow)));
   try {
     await work((s) => (button.textContent = s));
   } catch (e) {

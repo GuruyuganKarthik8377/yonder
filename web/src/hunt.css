@@ -102,7 +102,7 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 .hunt .dot.on::after { content: ""; position: absolute; width: 27px; height: 27px; border: 1.5px solid var(--gold); border-radius: 50%; }
 .hunt .match { display: grid; gap: 10px; }
 .hunt .slow, .slow { margin: 0; color: var(--gold); font-size: 14px; animation: rise 0.6s ease-out; }
-.hunt.lost .hunt__bar::after { content: "Stellar is not answering, still trying"; color: var(--accent); font-size: 13px; }
+.hunt.lost .hunt__bar::after { content: "Can't reach Stellar from here, still trying"; color: var(--accent); font-size: 13px; }
 .hunt .scan .fill { pointer-events: auto; font-size: clamp(0.8rem, 0.9vw, 1.1rem); }
 .hunt .heard { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .hunt .heard li { display: flex; gap: 12px; }
@@ -201,7 +201,7 @@ body.hunting--screen .vignette { z-index: 2; background: linear-gradient(90deg, 
 .hunt .finale .contact-button { margin-top: 1vh; pointer-events: auto; }
 .hunt.unveiling > * { opacity: 0; transition: opacity 0.4s; }
 body:has(.hunt.unveiling) .vignette { opacity: 0; }
-.hunt.lost .tally::after { content: " · Stellar is not answering, still trying"; color: var(--accent); }
+.hunt.lost .tally::after { content: " · Can't reach Stellar from here, still trying"; color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) { :is(.hunt, #tags) *, .contact-button.busy { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; } }
 

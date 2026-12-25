@@ -29,7 +29,7 @@ import { account, adopt, carried, daybook, guest, handedOver, hasGuest, kept, le
 import { copyLink } from "./sheet.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
 import { store } from "./store.ts";
-import { clockText, PATIENCE, raiseCursor, short, SLOW, whenSlow } from "./ui.ts";
+import { clockText, PATIENCE, raiseCursor, short, whenSlow } from "./ui.ts";
 import { canHaveWallet, current, installed, leave, rightNetwork, WALLET } from "./wallet.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 
@@ -466,11 +466,11 @@ function tickAlignment() {
 }
 
 
-let claimState: { pending?: string; slow?: boolean; error?: string } = {};
+let claimState: { pending?: string; slow?: string; error?: string } = {};
 let unread = ""; // why the last read of the chain failed
 function flagLine(): string {
   const s = sys!;
-  if (claimState.pending) return `<span class="pending">${esc(claimState.pending)}</span>${claimState.slow ? `<p class="slow" role="status">${SLOW}</p>` : ""}`;
+  if (claimState.pending) return `<span class="pending">${esc(claimState.pending)}</span>${claimState.slow ? `<p class="slow" role="status">${claimState.slow}</p>` : ""}`;
   const err = claimState.error ? ` <span class="err">${esc(claimState.error)}</span>` : "";
   if (disco === undefined) return unread ? `<span class="err">${esc(unread)}</span> Exploring still works.` : `<span class="pending">Reading Stellar</span>`;
   if (disco) {
@@ -977,7 +977,7 @@ async function record(work: (c: Chain, say: (doing: string) => void) => Promise<
   const mine = (claimState = { pending: "Calling Stellar" } as typeof claimState);
   const say = (doing: string) => ((mine.pending = doing), rerenderSystem());
   say(mine.pending!);
-  const fine = whenSlow(() => ((mine.slow = true), rerenderSystem()));
+  const fine = whenSlow((words) => ((mine.slow = words), rerenderSystem()));
   try {
     await work(await chain(), say);
   } catch (e) {
@@ -1444,7 +1444,7 @@ async function hunt(page: string, id: number | string, scanned = "") {
   document.body.classList.add("hunting", `hunting--${page}`);
   if (page === "play" && store.getItem("yonder.muted") === null) setSound(false, false); // a room full of phones: only the big screen speaks
   const pages = { play: () => import("./play.ts").then((m) => m.play), organise: () => import("./organise.ts").then((m) => m.organise), run: () => import("./organise.ts").then((m) => m.run), screen: () => import("./screen.ts").then((m) => m.screen), daily: () => import("./daily.ts").then((m) => m.daily), sky: () => import("./sky.ts").then((m) => m.sky), report: () => import("./report.ts").then((m) => m.report), events: () => import("./events.ts").then((m) => m.events) };
-  const root = $("hunt"), status = $("status"), slow = setTimeout(() => (status.textContent = "Stellar is slow. Still trying"), PATIENCE);
+  const root = $("hunt"), status = $("status"), slow = setTimeout(() => (status.textContent = "Still loading"), PATIENCE);
   status.textContent = page === "daily" ? "Hiding today's star" : page === "sky" || page === "events" ? "Joining the stars" : "Finding the hunt";
   try {
     const [show, c] = await Promise.all([pages[page as keyof typeof pages](), openChain(cosmos)]);

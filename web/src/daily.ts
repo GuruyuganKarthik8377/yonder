@@ -153,7 +153,7 @@ export async function daily(root: HTMLElement, helm: Helm, day: number) {
   function keeping() {
     const mine = kept();
     if (mine) return [receipt && written(chain, receipt), h("p", {}, `${mine.name} is yours, for good. `, h("a", { href: "#/sky" }, "See your sky")), certificate.of(mine)];
-    if (asked === "failed") return [h("p.note", {}, "Stellar is not answering, so claiming has to wait. "), link("Try again", () => void ask())];
+    if (asked === "failed") return [h("p.note", {}, "Can't reach Stellar from here, so claiming has to wait. "), link("Try again", () => void ask())];
     if (!offer) return [];
     const { star, first } = offer;
     const claim = button(`Claim ${star.name}`, { onclick: () => void busy(claim, "Flying there", (doing) => keep(star, doing), (e) => {

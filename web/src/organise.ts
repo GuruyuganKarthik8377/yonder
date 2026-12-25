@@ -32,7 +32,7 @@ const MOST_PRIZES = 9000;
 const MOST_HINTS = 10;
 /** A shared clue has this many pieces unless the host changes it, and never fewer than the least. */
 const PIECES = 5, LEAST = 3;
-const QUIET = "Stellar is not answering. Still trying.";
+const QUIET = "Can't reach Stellar from here. Still trying.";
 
 /** Keeps the star in the middle of what the panel leaves free. */
 function beside(helm: Helm, panel: HTMLElement) {
