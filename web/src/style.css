@@ -103,7 +103,11 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .opening--ready .opening__status { opacity: 0; }
 .carry { display: block; width: min(210px, 60vw); margin: 14px 0; }
 .opening__sky { position: absolute; top: 86px; left: 24px; right: 24px; margin: 0; color: rgba(255, 236, 214, 0.72); font: 400 13px/1.4 var(--para); letter-spacing: 0.06em; text-align: center; text-shadow: 0 1px 8px #000; animation: arrive 1.6s 1s both; }
-@media (prefers-reduced-motion: reduce) { .opening__sky { display: none; } } /* nothing falls then */
+@media (prefers-reduced-motion: reduce) { #skyNote { display: none; } } /* nothing falls then */
+/* in the place of that note, until the browser lets the title be read out */
+.opening__sound { color: #ffce8f; font-size: 16px; animation: arrive 0.6s both; }
+.opening__sound[hidden] { display: none; }
+body:has(.opening__sound:not([hidden])) #skyNote { visibility: hidden; }
 /* readouts in the lower corners, above the footer: where you are going, and what the chain says */
 .opening__live { position: absolute; left: 24px; right: 24px; bottom: 74px; margin: 0; display: grid; grid-template: 1fr auto / auto auto; justify-content: space-between; align-items: end; color: rgba(246, 240, 230, 0.95); font: 400 14px/1.4 var(--para); font-variant-numeric: tabular-nums; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); opacity: 0; transition: opacity 1.6s 4s; }
 .opening--ready .opening__live { opacity: 1; }
@@ -164,6 +168,7 @@ html.has-cursor, html.has-cursor * { cursor: none !important; }
 .sound-toggle__bars i { display: block; width: 2px; height: 100%; border-radius: 1px; background: currentColor; box-shadow: 0 0 4px rgba(255, 214, 160, 0.4); transition: transform 0.4s ease-out; }
 .sound-toggle__bars i:nth-child(1) { transform: scaleY(0.45); } .sound-toggle__bars i:nth-child(2) { transform: scaleY(0.85); }
 .sound-toggle__bars i:nth-child(3) { transform: scaleY(0.6); } .sound-toggle__bars i:nth-child(4) { transform: scaleY(1); } .sound-toggle__bars i:nth-child(5) { transform: scaleY(0.5); }
+.unheard .sound-toggle .sound-toggle__bars i { animation: none !important; transform: scaleY(0.2); }
 .sound-toggle[aria-pressed="true"] .sound-toggle__bars i { animation: sound-bar 0.9s ease-in-out infinite alternate; }
 .sound-toggle[aria-pressed="true"] .sound-toggle__bars i:nth-child(2) { animation-duration: 0.62s; animation-delay: -0.3s; }
 .sound-toggle[aria-pressed="true"] .sound-toggle__bars i:nth-child(3) { animation-duration: 1.1s; animation-delay: -0.5s; }

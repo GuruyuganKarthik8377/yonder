@@ -316,7 +316,10 @@ let titleRead = false; // read, or being read
 async function readTitle() {
   if (titleRead || scene !== 0 || modal.open) return;
   titleRead = true;
+  $("soundNote").hidden = true;
   titleRead = await readOut(OPENING);
+  if (titleRead) document.body.classList.remove("unheard");
+  else $("soundNote").hidden = isMuted() || !unheard(); // held back until the first click: say so
 }
 /** Into the journey. If the browser kept the title silent until this click, it is read first; a second click skips it. */
 async function begin() {
@@ -1255,6 +1258,11 @@ function updateNet() {
   if (clock.online && unread && scene === 4 && disco === undefined && !claimState.pending) void refreshDiscovery(1); // the connection is back, and so is the button to claim
 }
 
+/** Browsers hold every sound back until the first click or key, unless they know the site. */
+const unheard = () => document.body.classList.contains("unheard");
+/** Pressing the sound button before anything could be heard means "let me hear it", not "mute". */
+const toggleSound = () => (unheard() && !isMuted() ? void readTitle() : setSound(isMuted()));
+
 /** keep: remember it for the next visit, as when the player chose it. */
 function setSound(on: boolean, keep = true) {
   setMuted(!on, keep);
@@ -1346,8 +1354,12 @@ function onAct(act: string, at?: string, el?: HTMLElement) {
 /** What every page has: sound and the way home. */
 function bind() {
   // browsers allow sound only after a click or key press (Esc and Shift don't count); later calls do nothing
-  for (const t of ["click", "keydown"]) addEventListener(t, () => navigator.userActivation?.hasBeenActive !== false && initAudio());
-  $("soundBtn").onclick = () => setSound(isMuted());
+  for (const t of ["click", "keydown"]) addEventListener(t, () => {
+    if (navigator.userActivation?.hasBeenActive === false) return;
+    initAudio();
+    setTimeout(() => document.body.classList.remove("unheard")); // after this press has been dealt with
+  });
+  $("soundBtn").onclick = toggleSound;
   $("brand").onclick = (e) => (e.preventDefault(), home());
 }
 function bindJourney() {
@@ -1414,7 +1426,7 @@ function bindJourney() {
 
   addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).matches("input, textarea")) return; // a browser shortcut, or typing
-    if (e.key === "m" || e.key === "M") return setSound(isMuted());
+    if (e.key === "m" || e.key === "M") return toggleSound();
     if (modal.open) return;
     if (piloting) return void (e.key === "Escape" && setPilot(false)); // other keys fly the lander
     if (exploring) return void (e.key === "Escape" && setExplore(false)); // other keys fly the camera
@@ -1500,6 +1512,8 @@ async function boot() {
   bindCursor();
   void document.fonts.load("500 16px Jost"); // painted on the cockpit's panels, which can't wait for it
   setSound(!isMuted(), false);
+  document.body.classList.toggle("unheard", navigator.userActivation?.hasBeenActive === false);
+  $("soundNote").textContent = `${matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} anywhere for sound`;
   const status = $("status");
 
   const scenePromise = import("./scene.ts");
