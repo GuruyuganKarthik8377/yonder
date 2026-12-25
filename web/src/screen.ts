@@ -26,11 +26,11 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
 
   /** The pieces, if the clue is a shared one, and how many everyone can see. */
   const split = pieces(live.hunt.clue), shown = () => (split ? open(live.hunt, split.length, now()) : new Set<number>());
-  const clue = h("div.clue"), clock = h("div.clock"), help = h("div"), news = h("ol.news", { ariaLive: "polite" }), tally = h("p.tally"), end = h("section.finale", { hidden: true });
+  const clue = h("div.clue"), clock = h("div.clock"), help = h("div"), tip = h("div"), news = h("ol.news", { ariaLive: "polite" }), tally = h("p.tally"), end = h("section.finale", { hidden: true });
   const link = pageUrl(`play/${id}`);
   root.append(
     h("section.brief", {}, h("h1", {}, live.hunt.title), clue, help),
-    h("aside.scan", {}, clock, h("img.qr", { src: await QRCode.toDataURL(link, { margin: 1, width: 520 }), alt: "QR code to join" }), h("p", {}, "Scan to join"), h("p.small", {}, `Hunt number ${id}`), fullScreen()),
+    h("aside.scan", {}, clock, h("img.qr", { src: await QRCode.toDataURL(link, { margin: 1, width: 520 }), alt: "QR code to join" }), h("p", {}, "Scan to join"), h("p.small", {}, `Hunt number ${id}`), tip, fullScreen()),
     h("footer.live", {}, tally, news, h("p.small.sky", {}, "Each shooting star is a real transaction on Stellar")), end);
   stayAwake();
   helm.chart(sector);
@@ -92,8 +92,8 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
     flares.sort((a, b) => a.place - b.place).forEach((p, i) => setTimeout(() => flare(p), i * 2500));
     sea.tag(live.crew.filter((p) => p.home).map((p) => ship(p, !!seen && !was.get(p.address)?.home)));
     const r = results(live.crew);
-    help.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)),
-      ...(r.settled > 1 && live.hints.length < 3 && !over() ? [h("p.tip", {}, "Got a star? Tap ", h("b", {}, "Meet someone"), split ? " and scan a neighbour's phone. You each see the other's piece." : " and scan a neighbour's phone. A line will join your two stars.")] : []));
+    help.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)));
+    tip.replaceChildren(...(r.settled > 1 && !over() ? [h("p.tip", {}, "Got a star? Tap ", h("b", {}, "Meet someone"), split ? " and scan a neighbour's phone. You each see the other's piece." : " and scan a neighbour's phone. A line will join your two stars.")] : []));
     tally.textContent = `${plural(r.joined, "explorer")} aboard · ${plural(r.settled, "star")} claimed · ${r.meetings ? `${plural(r.meetings, "meeting")} · ` : ""}${r.found} of ${plural(live.hunt.places, "prize")} won`;
     const news = seen && !seen.revealed && live.revealed;
     seen = live;

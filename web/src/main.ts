@@ -22,13 +22,14 @@ import { openChain, openGalaxy, KEEP, MEET } from "./live.ts";
 import { pulse } from "./pulse.ts";
 import { floating } from "./floating.ts";
 import { ignite } from "./moments.ts";
-import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, OPENING, plain as spoken, type Line, planetLines, planetQuestion, QUESTIONS, SUPPLY_LINE, warpLine } from "./narration.ts";
+import { captainsLog, claimLine, courseLine, HALL_LINE, INTRO, NAMED, OPENING, plain as spoken, type Line, planetLines, planetQuestion, QUESTIONS, SUPPLY_LINE, warpLine } from "./narration.ts";
 import { asTold, differences, rows, type Row } from "./proof.ts";
 import type { Stage } from "./scene.ts";
 import { account, adopt, carried, daybook, guest, handedOver, hasGuest, kept, letGo, myAddress, useWallet, wallet } from "./session.ts";
 import { copyLink } from "./sheet.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
 import { store } from "./store.ts";
+import { keepCurrent } from "./update.ts";
 import { clockText, PATIENCE, raiseCursor, short, whenSlow } from "./ui.ts";
 import { canHaveWallet, current, installed, leave, rightNetwork, WALLET } from "./wallet.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
@@ -237,7 +238,10 @@ function syncShip() {
   stage.setShipFront(front);
   document.body.classList.toggle("ship-ready", front && !piloting);
 }
+/** They asked for the lander while the view was still settling: they get it as soon as it has. */
+let wantsShip = false;
 function flyFromArrival(code?: string) {
+  if (busy) return void (wantsShip = true);
   setPilot(true);
   if (piloting && code) stage.ships?.press(code);
 }
@@ -281,6 +285,7 @@ async function goTo(n: number, opts: { force?: boolean } = {}) {
   busy = true;
   scene = n;
   const visit = ++sceneVisit;
+  wantsShip = false;
   reached = Math.max(reached, n);
   updateJourney();
   tick();
@@ -290,6 +295,8 @@ async function goTo(n: number, opts: { force?: boolean } = {}) {
     if (visit === sceneVisit) {
       busy = false;
       updateJourney();
+      if (wantsShip) setPilot(true);
+      wantsShip = false;
     }
   }
 }
@@ -506,7 +513,7 @@ async function refreshDiscovery(tries = 4) {
     if (sys === at) disco = d, stage.beacon.shine(d ? (d.beacon?.brightness ?? 1) : 0);
   } catch (e) {
     unread = friendly(e);
-    if (sys === at && tries > 1) setTimeout(() => sys === at && scene === 4 && !claimState.pending && disco === undefined && void refreshDiscovery(tries - 1), 3000); // the network has slow spells
+    if (sys === at && tries > 1) setTimeout(() => sys === at && scene === 4 && !claimState.pending && disco === undefined && void refreshDiscovery(tries - 1), 3000); // one lost answer is no reason to give up
   }
   rerenderSystem();
 }
@@ -900,7 +907,7 @@ async function almanacModal() {
   const title = "Planets in line";
   const shown = openModal(title, `<span class="pending">Working out the orbits</span>`);
   await sleep(50); // the dialog first: this takes a moment
-  if (!clock.ledger) return openModal(title, `<p class="form-err">Stellar did not answer, so the time there is not known. Please try again.</p>`);
+  if (!clock.ledger) return openModal(title, `<p class="form-err">The time there isn't known yet. Check your connection and try again.</p>`);
   const { soon, rare, best } = almanac(cosmos, sys ?? target, clock.now());
   const some = [...soon.slice(0, 80), ...rare.slice(0, 80), ...best.slice(0, 40)];
   const taken = await (await chain()).claimed(some.map((s) => s.star)).catch(() => new Set<string>());
@@ -948,6 +955,15 @@ function randomTarget(): System {
 }
 /** The first jump: Giaryy, a Sun-like star with eight planets. Many stars share the name; this is the one at these coordinates. */
 const HOME_STAR = [41213, 33836] as const;
+/** Once somebody has claimed Giaryy, the first jump goes to a star that is still free, so that a newcomer can claim where they land. */
+async function freeTarget() {
+  const first = target;
+  try {
+    const others = [...NAMED.map(([x, y]) => cosmos.systemAt(x, y)!), ...Array.from({ length: 5 }, randomTarget)].filter((s) => spot(s) !== spot(first)), taken = await (await chain()).claimed([first, ...others]);
+    const free = taken.has(spot(first)) && others.find((s) => !taken.has(spot(s)));
+    if (free && scene === 0 && target === first) (target = free), showTarget();
+  } catch { /* Giaryy it is */ }
+}
 /** The next star: a short way on. */
 function randomNear(): System {
   if (!sys) return randomTarget();
@@ -1461,6 +1477,8 @@ async function hunt(page: string, id: number | string, scanned = "") {
 }
 
 async function boot() {
+  // a hunt's pages say so themselves
+  keepCurrent(() => $("opening").classList.contains("opening--ready") && !document.body.classList.contains("hunting") && openModal("That didn't open", "<p>Part of Yonder couldn't load. Check your connection and try again.</p>"));
   const brought = location.hash.match(/^#\/carry\/(S[A-Z2-7]{55})$/)?.[1];
   if (brought) history.replaceState(null, "", location.pathname + location.search); // a key has no business in the address bar
   // the computer with their wallet showed this phone a code
@@ -1493,7 +1511,8 @@ async function boot() {
   stage = new Stage($<HTMLCanvasElement>("stage"), cosmos, $("labels"), $("pilots"));
   if (import.meta.env.DEV) (window as any).__stage = stage; // dev-only: lets the browser checks freeze a pose
   stage.height = () => simH;
-  target = targetFromHash() ?? cosmos.systemAt(...HOME_STAR)!;
+  const asked = targetFromHash();
+  target = asked ?? cosmos.systemAt(...HOME_STAR)!;
   stage.showHorizon(target.star.color);
   bind();
   tilt(stage);
@@ -1514,6 +1533,7 @@ async function boot() {
   $("dailyLink").textContent = finished(daybook()[today]) ? `Daily Star ${today}, played` : `Play Daily Star ${today}`;
   $("olRoll").onclick = () => (tick(), (target = randomTarget()), showTarget());
   void latestDiscovery();
+  if (!asked) void freeTarget();
   updateWallet();
   updateJourney();
   $("opening").classList.add("opening--ready");

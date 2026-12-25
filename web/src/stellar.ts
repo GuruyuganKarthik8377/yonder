@@ -195,10 +195,10 @@ export class Stellar implements Chain {
   async fund(address: string): Promise<void> {
     const answer = await fetch(`${this.#net.friendbot}?addr=${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(FAUCET_MS) });
     if (answer.ok) return;
-    if (answer.status === 429) throw new Refusal(0, "Stellar's test faucet is busy. Wait a few seconds and try again.");
+    if (answer.status === 429) throw new Refusal(0, "Many people here are joining at once. Wait a few seconds and try again.");
     // It also refuses an account it has already filled, which is fine.
     await this.#server.getAccount(address).catch(() => {
-      throw new Refusal(0, "Stellar's test faucet did not answer. Please try again.");
+      throw new Refusal(0, "Your account couldn't get its test money just now. Please try again.");
     });
   }
 
@@ -285,7 +285,7 @@ export class Stellar implements Chain {
     const tx = await relight(this.#server, this.#net.passphrase, payer.publicKey(), this.contract, star, now());
     const signed = await watch.pausedFor(payer.sign(tx, "relight this star's beacon"));
     const done = await this.#deliver(signed);
-    if (done?.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Refusal(0, "Stellar did not relight it. Please try again.");
+    if (done?.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Refusal(0, "It wasn't relit this time. Please try again.");
     return { hash: hashOf(signed), seconds: watch.seconds(), fee: charged(done) };
   }
 
@@ -338,7 +338,7 @@ export class Stellar implements Chain {
       }
       await pause(700);
     }
-    throw new Refusal(0, "Stellar is taking longer than usual. Look again in a minute before you retry.");
+    throw new Refusal(0, "This isn't confirmed yet. Look again in a minute before you retry.");
   }
 
   /** Has a call done, and gives its answer. In a crowd, another call can change
@@ -354,8 +354,8 @@ export class Stellar implements Chain {
       const done = await this.#deliver(ready);
       if (done?.status === rpc.Api.GetTransactionStatus.SUCCESS)
         return { hash: hashOf(ready), seconds: watch.seconds(), fee: charged(done), value: done.returnValue && scValToNative(done.returnValue) };
-      if (signer.asks) throw new Refusal(0, "Something changed on Stellar while your wallet was open, so nothing was done. Please try again.");
-      if (left <= 1 || watch.seconds() * 1000 > LONGEST_MS) throw new Refusal(0, "Stellar is very busy. Please try again.");
+      if (signer.asks) throw new Refusal(0, "Something changed while your wallet was open, so nothing was done. Please try again.");
+      if (left <= 1 || watch.seconds() * 1000 > LONGEST_MS) throw new Refusal(0, "Many people did this at once, so yours didn't go through. Please try again.");
       await pause(500 + Math.random() * 2500);
     }
   }

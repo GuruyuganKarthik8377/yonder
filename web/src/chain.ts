@@ -211,7 +211,12 @@ export class Refusal extends Error {
 export function plain(error: unknown): string {
   if (error instanceof Refusal) return error.message;
   console.error(error);
-  return navigator.onLine === false ? "You are offline. Reconnect and try again." : "Stellar did not answer. Please try again.";
+  if (navigator.onLine === false) return "You are offline. Reconnect and try again.";
+  if (unloaded(error)) return "Part of this page didn't load. Reload it to carry on.";
+  return "Couldn't get through. Check your connection and try again.";
 }
+
+/** Whether it was one of the site's own files that failed to load, in the words of Chrome, Firefox or Safari. */
+export const unloaded = (error: unknown) => /dynamically imported module|importing a module script failed/i.test(String((error as Error)?.message));
 
 export const spot = (p: Place) => `${p.x},${p.y}`;

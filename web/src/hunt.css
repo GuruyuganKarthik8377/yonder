@@ -170,7 +170,7 @@ body.hunting--screen .vignette { z-index: 2; background: linear-gradient(90deg, 
 .hunt .brief .clue { font-size: clamp(1.1rem, 1.7vw, 2rem); }
 .hunt .brief .clue { display: grid; gap: 1.2vh; } .hunt .brief .pieces { font-size: clamp(0.95rem, 1.3vw, 1.5rem); gap: 0.4vw; } .hunt .brief .pieces i { width: clamp(20px, 2vw, 38px); height: clamp(20px, 2vw, 38px); }
 .hunt .brief .hint { font-size: clamp(1rem, 1.45vw, 1.7rem); }
-.hunt .brief .tip { color: var(--soft); font-size: clamp(0.95rem, 1.3vw, 1.5rem); } .hunt .tip b { color: var(--gold); font-weight: 400; }
+.hunt .scan .tip { width: min(17vw, 34vh); margin-top: 1vh; text-align: center; color: var(--soft); font-size: clamp(0.95rem, 1.3vw, 1.5rem); } .hunt .tip b { color: var(--gold); font-weight: 400; }
 .hunt .scan { position: absolute; right: 2.6vw; top: 4vh; display: grid; justify-items: center; gap: 0.6vh; font-size: clamp(1rem, 1.3vw, 1.5rem); }
 .hunt .scan .qr { width: min(17vw, 34vh); height: auto; }
 .hunt .scan .clock { font-size: clamp(2.4rem, 4.8vw, 5.6rem); font-weight: 200; line-height: 1; }
