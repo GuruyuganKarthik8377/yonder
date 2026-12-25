@@ -20,10 +20,14 @@ already have one can play with it.
 7. **They keep their account.** Afterwards a player can hand it to their own wallet. Its address,
    star and prize stay as they are, and only the key changes.
 
-**[Open Yonder](https://guruyugankarthik8377.github.io/yonder/)** on a phone or a computer. To look around
-first, see [the map of events](https://guruyugankarthik8377.github.io/yonder/#/events) or
-[an event's report](https://guruyugankarthik8377.github.io/yonder/#/report/10). Events named "Live test" or
-"Crowd test" were played by our scripted accounts, not by people.
+**[Open Yonder](https://guruyugankarthik8377.github.io/yonder/)** on a phone or a computer.
+
+To look around first:
+
+- [The map of events](https://guruyugankarthik8377.github.io/yonder/#/events). Those named "Live test" or "Crowd test"
+  were played by our scripted accounts, not by people.
+- [An event's report](https://guruyugankarthik8377.github.io/yonder/#/report/10), from a hunt won on a real iPhone. The
+  other player was one of our scripted accounts.
 
 **Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
 contract is on Stellar's test network
