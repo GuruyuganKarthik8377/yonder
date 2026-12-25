@@ -24,15 +24,15 @@ already have one can play with it.
 
 To look around first:
 
-- [The map of events](https://guruyugankarthik8377.github.io/yonder/#/events). Those named "Live test" or "Crowd test"
-  were played by our scripted accounts, not by people.
-- [An event's report](https://guruyugankarthik8377.github.io/yonder/#/report/10), from a hunt won on a real iPhone. The
-  other player was one of our scripted accounts.
+- [The map of events](https://guruyugankarthik8377.github.io/yonder/#/events) gains a constellation with every event.
+- [An event's report](https://guruyugankarthik8377.github.io/yonder/#/report/0), from a test that our scripted accounts
+  played.
 
-**Work in progress** for Stellar Hacks: Full Orbit. A test copy of the
-contract is on Stellar's test network
-([CCVAC4SU...](https://stellar.expert/explorer/testnet/contract/CCVAC4SUS2DHWCJ5OJVALCGOKZTKHFBYAO6EJDKECN45DLBMQVV555E3)),
-and the site plays whole hunts on it. The final copy is not deployed yet.
+Made for Stellar Hacks: Full Orbit. The contract is on Stellar's test network, at
+[CCMXZ53NGYDMTFLXLJTTGOUI4MQB74A32IK6K5CEGQLCB3RFJ4JJCF4H](https://stellar.expert/explorer/testnet/contract/CCMXZ53NGYDMTFLXLJTTGOUI4MQB74A32IK6K5CEGQLCB3RFJ4JJCF4H),
+[deployed](https://stellar.expert/explorer/testnet/tx/eb88e87fdb6aacbf5944b8891ca61cb2feddb67a0d6edc47a8126884f448f923) on 25 December 2026. Before that we tested
+[a copy](https://stellar.expert/explorer/testnet/contract/CCVAC4SUS2DHWCJ5OJVALCGOKZTKHFBYAO6EJDKECN45DLBMQVV555E3)
+with exactly the same code, and the tests of 23 and 24 December described below were played on it.
 
 ## Why Stellar
 
@@ -62,7 +62,7 @@ And it uses what Stellar in particular is good at:
 
 - **The universe** (`crates/cosmos`). Every star system is computed from its coordinates with
   integer maths, so nothing is stored.
-- **The contract** (`contracts/yonder`). Deployed as a test copy:
+- **The contract** (`contracts/yonder`), on Stellar's test network:
   - **Claim a star.** The first to claim it is its discoverer for good. `star(x, y)` works out
     any star on the spot, so anyone can check the galaxy against the chain.
   - **Star hunts.** An organiser locks prizes in the contract and shares a clue. Each finder is
@@ -363,7 +363,8 @@ restored. An event's records last as long, and after that its report and its pla
 gone until somebody restores them. Each certificate carries its own copy of the event's name.
 
 The contract itself must be renewed too, after 7 days on the test network. Players never pay for
-that; whoever runs the contract does, with `stellar contract extend`.
+that; whoever runs the contract does, with `stellar contract extend`. Ours is paid for until about
+23 February 2027, and anyone can extend it further.
 
 ## Where it comes from
 

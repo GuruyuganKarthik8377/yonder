@@ -1,6 +1,7 @@
 // Plays a short hunt on Stellar's real test network with the code the site uses,
 // and prints how long each step takes and what it costs.
-//   VITE_CONTRACT=C... node test/live.ts [players]
+//   VITE_CONTRACT=C... node test/live.ts
+// UNLISTED=1 keeps the test off the public map of events.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
@@ -17,6 +18,7 @@ import { Stellar } from "../src/stellar.ts";
 
 const contract = process.env.VITE_CONTRACT;
 assert.ok(contract, "set VITE_CONTRACT to the contract's address");
+const listed = !process.env.UNLISTED;
 const chain = new Stellar(NETWORK, contract), server = new rpc.Server(NETWORK.rpc);
 const galaxy = await Galaxy.load(readFileSync(new URL("../../kit/galaxy.wasm", import.meta.url)));
 
@@ -41,9 +43,9 @@ await timed("fund organiser", chain.fund(organiser.publicKey()));
 await timed("fund player", chain.fund(ana.publicKey()));
 const stars = survey(galaxy, await patchFor(organiser.publicKey(), title));
 const star = stars.find((s) => s.planets.length === 4)!, said = suggest(stars, star);
-const endsAt = Math.floor(Date.now() / 1000) + 120, terms = { organiser: organiser.publicKey(), title, endsAt };
+const endsAt = Math.floor(Date.now() / 1000) + 180, terms = { organiser: organiser.publicKey(), title, endsAt };
 const lock = await lockFor(terms, star.x, star.y);
-const { id } = await step("create hunt", chain.createHunt(organiser, { title, clue: clue(say(star, said)), lock, prize: 5n * XLM, places: 2, endsAt, minStars: 0, listed: true }));
+const { id } = await step("create hunt", chain.createHunt(organiser, { title, clue: clue(say(star, said)), lock, prize: 5n * XLM, places: 2, endsAt, minStars: 0, listed }));
 
 await step("join", chain.join(ana, id, "Ana"));
 const home = stars.find((s) => s.planets.length === 8)!;
@@ -64,7 +66,8 @@ assert.deepEqual([claim.hunt, claim.event], [id, title]);
 assert.ok(Math.abs(claim.at - Date.now() / 1000) < 120);
 await assert.rejects(chain.settle(ana, id, stars[5]), (e) => e instanceof Refusal && e.code === 21);
 const [latest] = await timed("map of events", chain.gatherings());
-assert.deepEqual([latest.hunt.title, latest.crew.map((p) => p.home)], [title, [{ x: home.x, y: home.y }]]);
+if (listed) assert.deepEqual([latest.hunt.title, latest.crew.map((p) => p.home)], [title, [{ x: home.x, y: home.y }]]);
+else assert.notEqual(latest?.hunt.title, title);
 
 // Ben scans Ana's code. A second person can't use it, and nor can one made for another hunt.
 const ben = keyed(Keypair.random()), cem = keyed(Keypair.random());
@@ -96,7 +99,7 @@ await step("meet, kept scans", chain.meet(kept, id, await chain.invite(dan, id))
 assert.deepEqual((await chain.heldBy(purse.publicKey())).map((a) => [a.address, a.keys.own]), [[ben.publicKey(), false]]);
 
 const key = await keyAt(terms, star.x, star.y);
-await assert.rejects(chain.solve(ana, id, sign(key, contract, id, organiser.publicKey())), "a copied answer");
+await assert.rejects(chain.solve(ana, id, sign(key, contract, id, organiser.publicKey())), (e) => !(e instanceof Refusal && e.code === 7), "a copied answer");
 const { place } = await step("solve", chain.solve(ana, id, sign(key, contract, id, ana.publicKey())));
 assert.equal(place, 1);
 
