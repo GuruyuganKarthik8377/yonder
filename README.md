@@ -229,23 +229,33 @@ work it out. That is why it has no prize. Which days you have played is kept onl
 We had simulated players try 150 days: tapping any star that is still lit won about three days in
 four, and careful play about six in seven.
 
-## Run the tests
+## How to run
 
-You need [Rust](https://rustup.rs) 1.91 or newer.
+The quickest way is the live site: **[open Yonder](https://guruyugankarthik8377.github.io/yonder/)**.
 
-```sh
-cargo test
-```
-
-For the website you need [Node](https://nodejs.org) 24 or newer:
+To run it yourself you need [Node](https://nodejs.org) 24 or newer. In a copy of this repository:
 
 ```sh
 npm ci --ignore-scripts
-npm test
 npm run dev
 ```
 
-Then open <http://localhost:5173>. Add `?rehearsal` before the `#` to try every screen without a
+Then open <http://localhost:5173>. There are no keys or environment variables to set: it plays on the
+contract that is already on Stellar's test network, and makes you a free guest account when you claim
+your first star.
+
+### Run the tests
+
+The website's tests need only Node. The contract's need [Rust](https://rustup.rs) 1.91 or newer.
+
+```sh
+npm test
+cargo test
+```
+
+### Go further
+
+Add `?rehearsal` before the `#` to try every screen without a
 network: `http://localhost:5173/?rehearsal#/organise`. Rehearsal is for development only and is
 not part of the built site.
 
