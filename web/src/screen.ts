@@ -53,7 +53,15 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
     el.classList.toggle("winner", !!p.place);
     return { star: p.home!, el };
   };
+  /** One winner at a time: those who find it together take turns. */
+  let turn = 0;
   const flare = (p: Hunter) => {
+    const start = Math.max(Date.now(), turn);
+    turn = start + 2500;
+    setTimeout(() => herald(p), start - Date.now());
+  };
+  const herald = (p: Hunter) => {
+    root.querySelector(".flare")?.remove();
     const el = h("div.flare", {}, h("small", {}, p.place === 1 ? "The star is found" : `${nth(p.place)} place`), h("strong", {}, p.nickname), live.hunt.prize > 0n && h("span", {}, `${xlm(live.hunt.prize)} paid on Stellar`));
     root.append(el);
     beaconSound();
@@ -89,7 +97,7 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
     if (split && seen) for (const p of whole(live.crew, split.length)) if (!whole(seen.crew, split.length).some((q) => q.address === p.address)) say(`${p.nickname} has the whole clue`, "claim");
     if (!over()) sea.join(met.length ? drawing(live.crew, sector.centre).bright : []);
     if (seen && live.hints.length > seen.hints.length) say("A new hint has arrived", "claim");
-    flares.sort((a, b) => a.place - b.place).forEach((p, i) => setTimeout(() => flare(p), i * 2500));
+    flares.sort((a, b) => a.place - b.place).forEach(flare);
     sea.tag(live.crew.filter((p) => p.home).map((p) => ship(p, !!seen && !was.get(p.address)?.home)));
     const r = results(live.crew);
     help.replaceChildren(...live.hints.map((t) => h("p.hint", {}, t.text)));

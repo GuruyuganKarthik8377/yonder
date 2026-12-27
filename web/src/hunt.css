@@ -28,10 +28,11 @@ body.rehearsing::before { content: "Rehearsal: nothing here is on Stellar"; tran
 @media (max-width: 760px) { #tags { -webkit-mask-image: linear-gradient(transparent 84px, #000 112px); mask-image: linear-gradient(transparent 84px, #000 112px); } } /* names fade out under the clock */
 
 /* ---------- a player's phone ---------- */
-.aboard { display: grid; justify-items: center; gap: 14px; width: min(24rem, 100vw - 48px); margin-inline: auto; pointer-events: auto; }
+.aboard { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; width: min(24rem, 100vw - 48px); margin-inline: auto; pointer-events: auto; }
 .aboard input.f { text-align: center; font-size: 22px; }
 .aboard small { color: rgba(243, 238, 230, 0.78); font: 400 13px/1.45 var(--para); text-shadow: 0 1px 8px #000; }
 .aboard__ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 24px; }
+.aboard .contact-button.busy { min-width: 0; max-width: 100%; padding-inline: 1em; letter-spacing: 0.14em; } /* "Making your Stellar account" on a narrow phone */
 .aboard .err { margin: 0; font: 400 15px/1.4 var(--para); }
 .aboard .err:empty { display: none; }
 .opening__subtitle b { display: block; color: #fffaf2; font-weight: 400; font-size: 1.25em; }
