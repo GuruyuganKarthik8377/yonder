@@ -367,7 +367,7 @@ select.f option { background: #0b0d12; }
 .log--dialog:has(.adrift)::backdrop { background: radial-gradient(ellipse max(48vmin, 21em) max(38vmin, 15em) at 50% 46%, color-mix(in srgb, var(--star, #fff) 50%, transparent), color-mix(in srgb, var(--star, #fff) 15%, transparent) 58%, transparent), radial-gradient(rgba(5, 6, 10, 0.3), rgba(5, 6, 10, 0.72)); backdrop-filter: none; }
 .log--dialog:has(.adrift) { background: transparent; }
 .log--dialog:has(.adrift) { text-shadow: var(--log-shadow); }
-body:has(.log--dialog[open] .adrift) :is(#log, #dossier, #shipHint, #labels, #cue, #journey, .site-actions, .site-footer) { opacity: 0 !important; transition: opacity 0.5s; }
+body:has(.log--dialog[open] .adrift) :is(#opening, #log, #dossier, #shipHint, #labels, #cue, #journey, .site-actions, .site-footer) { opacity: 0 !important; transition: opacity 0.5s; }
 @media (prefers-reduced-motion: reduce) { .adrift * { animation: none !important; transition: none !important; } }
 .pc__links { display: flex; margin: 1.1em 0 1em; }
 /* one pass of light as it comes to rest */
