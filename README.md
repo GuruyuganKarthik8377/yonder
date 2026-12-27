@@ -24,6 +24,8 @@ already have one can play with it.
 
 To look around first:
 
+- [Why Stellar](https://guruyugankarthik8377.github.io/yonder/#why): the five parts of Yonder that rest on how Stellar works, with
+  transactions to look at.
 - [The map of events](https://guruyugankarthik8377.github.io/yonder/#/events) gains a constellation with every event.
 - [An event's report](https://guruyugankarthik8377.github.io/yonder/#/report/0), from a test that our scripted accounts
   played.

@@ -33,6 +33,7 @@ import { keepCurrent } from "./update.ts";
 import { clockText, PATIENCE, raiseCursor, short, whenSlow } from "./ui.ts";
 import { canHaveWallet, current, installed, leave, rightNetwork, WALLET } from "./wallet.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
+import { why } from "./why.ts";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const count = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? "" : "s"}`;
@@ -933,6 +934,7 @@ function linked(fresh = false) {
   if (there) return scene === 0 ? ((target = there), showTarget()) : scene === 3 && busy ? undefined : (modal.close(), warpTo(there));
   const cert = location.hash.match(/^#cert=(-?\d{1,7}),(-?\d{1,7})$/), star = cert && cosmos.systemAt(+cert[1], +cert[2]);
   if (star) return void certificateModal(star);
+  if (location.hash === "#why") return void whyModal();
   const name = location.hash.match(/^#name=(.+)$/)?.[1];
   if (name) try { mineModal(decodeURIComponent(name), true); } catch { /* a broken link: the title is fine as it is */ }
 }
@@ -1173,6 +1175,7 @@ function bringModal(code = "") {
     void walletClick();
   });
 }
+const whyModal = () => openModal("Why Stellar", why());
 function howModal() {
   openModal("How to play", `<p><b>Explore.</b> Scroll or press the down arrow to travel. At a star, fly the lander, visit its planets, or claim it: the first to claim a star is its discoverer for good.</p>
     <p><b>Hunt.</b> In a star hunt, an organiser hides a prize at one star. Everyone in the room scans a code, works out the clue and races to find it. The contract pays each finder at once, and the stars everyone claims stay on the <a class="log__link" href="#/events">map of events</a>.</p>
@@ -1181,7 +1184,7 @@ function howModal() {
     <p><b>Come back.</b> Every day one star is hidden for the whole world to find, in six jumps. <a class="log__link" href="#/daily">Play the Daily Star</a></p>
     <p><b>Look up.</b> Every shooting star is a real transaction on Stellar, seconds old. A long golden one is somebody claiming a star in Yonder.</p>
     <p><b>Catch an alignment.</b> Planets move one day with every ledger. Claim a star as three or more of its planets line up, and its certificate is marked for good.</p>
-    <p class="note">It all runs on ${NETWORK.name}, where money is free and has no value.</p>
+    <p class="note">It all runs on ${NETWORK.name}, where money is free and has no value. <button class="log__link" data-act="why">Why Stellar</button></p>
     <p class="note">Music: ${out("https://www.scottbuckley.com.au/library/aphelion/", "Aphelion", "")} and ${out("https://www.scottbuckley.com.au/2025/03/simulacra/", "Simulacra", "")} by Scott Buckley, released under ${out("https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0", "")}. Made smaller for the web, and mixed as you play.</p>
     <div class="log__actions"><a class="contact-button" href="#/organise">Host a star hunt</a><button class="log__link" data-act="joinhunt">Join a hunt</button>${tiltNeedsAsking() ? `<button class="log__link" data-act="tilt">Tilt to look around</button>` : ""}</div>`);
 }
@@ -1337,6 +1340,7 @@ function onAct(act: string, at?: string, el?: HTMLElement) {
   if (act === "savecert") return saveCertificate(at!, el!);
   if (act === "copycert") return copyHash(`cert=${at}`, el!);
   if (act === "mine") return mineModal();
+  if (act === "why") return void whyModal();
   if (act === "copymine") return copyHash(`name=${encodeURIComponent(at!)}`, el!);
   if (act === "warp") return modal.close(), warpTo((at && cosmos.systemAt(...(at.split(",").map(Number) as [number, number]))) || randomNear());
   if (act === "jump") return jumpModal();

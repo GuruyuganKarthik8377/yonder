@@ -54,13 +54,14 @@ export async function report(root: HTMLElement, helm: Helm, id: number) {
     const people = [...finders(crew), ...crew.filter((p) => !p.place)];
     sheet.replaceChildren(...[
       h("header", {}, h("p.moment", {}, over() ? dayText(hunt.startedAt) : "Still running"), h("h1", {}, hunt.title), h("p", {}, `${spell(hunt.endsAt - hunt.startedAt)} long, hosted by `, out(short(hunt.organiser), hunt.organiser), ".")),
+      h("p.source", {}, "Read from ", out("the contract", chain.contract), " on Stellar as this page opened. Nobody can edit it, the host included."),
       h("dl.figures", {}, ...figures.map(([n, what]) => h("div", {}, h("dd", {}, n), h("dt", {}, what)))),
       pace && h("p", {}, pace), mixing && h("p", {}, mixing), sharing && h("p", {}, sharing), paid && h("p", {}, paid), keeping && h("p", {}, keeping),
       revealed && h("p", {}, `The star was hidden at ${star(revealed)}. `, fair !== null && h("span", { className: fair ? "good" : "err" }, fair ? "Your browser just checked it: this star opens the lock." : "Warning: this star does not open the lock.")),
       over() && !revealed && h("p.small", {}, "The host has not revealed the hidden star yet."),
       crew.length > 0 && h("table", {}, h("tr", {}, ...["Explorer", "Their star", "Found it", ...(r.meetings ? ["Met"] : []), ...(kept.size ? ["Kept"] : [])].map((t) => h("th", {}, t))),
         ...people.map((p) => h("tr", {}, h("td", {}, out(p.nickname, p.address)), h("td", {}, p.home ? h("a", { href: `#cert=${spot(p.home)}` }, star(p.home)) : "-"), h("td", {}, p.place ? `${nth(p.place)}, ${clockText(p.solvedAt - p.joinedAt)}` : "-"), r.meetings > 0 && h("td", {}, p.met.length ? String(p.met.length) : "-"), kept.size > 0 && h("td", {}, kept.has(p.address) ? "Yes" : "-")))),
-      h("p.small", {}, "This page reads everything from ", out("the contract", chain.contract), " on Stellar's test network, so nobody can edit it, the host included. It counts accounts, not people: one person can play from two phones, and a meeting shows that two accounts signed, not that they stood together."),
+      h("p.small", {}, "This page counts accounts, not people: one person can play from two phones, and a meeting shows that two accounts signed, not that they stood together."),
       h("div.row", {}, share, homes(crew, sector.centre).length > 0 && link("Save the poster", () => void savePoster(live, sector)), crew.length > 0 && link("Spreadsheet", () => saveSheet(live, kept)), h("a", { href: "#/events" }, "All events")),
     ].filter((p) => p instanceof HTMLElement));
   }

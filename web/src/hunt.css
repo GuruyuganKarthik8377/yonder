@@ -222,6 +222,7 @@ body:has(.hunt.unveiling) .vignette { opacity: 0; }
 .hunt .report { width: 31rem; }
 .hunt .report h1 { margin-top: 6px; font-size: 32px; font-weight: 200; overflow-wrap: anywhere; }
 .hunt .report header p:last-child { margin-top: 6px; color: var(--soft); }
+.report .source { color: var(--gold); font-size: 15px; }
 .figures { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 14px; margin: 0; padding: 14px 0; border-block: 1px solid var(--hair); }
 .figures:has(:nth-child(5)) { grid-template-columns: repeat(3, auto); }
 .figures div { display: grid; align-content: start; }
