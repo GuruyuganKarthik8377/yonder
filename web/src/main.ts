@@ -30,7 +30,7 @@ import { copyLink } from "./sheet.ts";
 import { $, card, esc, reducedMotion, sleep, wash } from "./show.ts";
 import { store } from "./store.ts";
 import { keepCurrent } from "./update.ts";
-import { clockText, PATIENCE, raiseCursor, short, whenSlow } from "./ui.ts";
+import { clockText, PATIENCE, raiseCursor, short, wait, whenSlow } from "./ui.ts";
 import { canHaveWallet, current, installed, leave, rightNetwork, WALLET } from "./wallet.ts";
 import { atControls, hush, readOut, shipThen, speak } from "./voice.ts";
 import { why } from "./why.ts";
@@ -480,7 +480,8 @@ function tickAlignment() {
 }
 
 
-let claimState: { pending?: string; slow?: string; error?: string } = {};
+/** `receipt`: what they have just had written here, with the link to see it. It stays until they move on. */
+let claimState: { pending?: string; slow?: string; error?: string; receipt?: string } = {};
 let unread = ""; // why the last read of the chain failed
 function flagLine(): string {
   const s = sys!;
@@ -492,7 +493,7 @@ function flagLine(): string {
     const days = beacon ? ` Its beacon shines for ${count(Math.round(beacon.daysLeft), "more day")}.` : "";
     const to = dedicatedTo ? ` Dedicated to ${esc(dedicatedTo)}.` : "";
     return pilot === myAddress()
-      ? `Your flag flies here, planted${where} in ledger ${fmt(ledger)} for ${count(disco.points, "point")}.${to}${days}${err}`
+      ? `${claimState.receipt ? `${claimState.receipt}<br>` : ""}Your flag flies here, planted${where} in ledger ${fmt(ledger)} for ${count(disco.points, "point")}.${to}${days}${err}`
       : `Discovered by <a href="#/sky/${esc(pilot)}">${esc(short(pilot))}</a>${where} in ledger ${fmt(ledger)}.${to}${days}${err}`;
   }
   return `No explorer has ever claimed ${esc(s.name)}. It is ${esc(s.star.rarity.toLowerCase())}, and worth ${count(points(s), "point")}. Claiming is free${wallet() ? "" : " and needs no wallet"}.${err}`;
@@ -961,16 +962,22 @@ function randomTarget(): System {
   }
   throw new Error("no stars found");
 }
-/** The first jump: Giaryy, a Sun-like star with eight planets. Many stars share the name; this is the one at these coordinates. */
-const HOME_STAR = [41213, 33836] as const;
-/** Once somebody has claimed Giaryy, the first jump goes to a star that is still free, so that a newcomer can claim where they land. */
+/** The first jump: Miyoul, a star with eight planets. Many stars share the name; this is the one at these coordinates. */
+const HOME_STAR = [117781, 138127] as const;
+let freed: Promise<void> | undefined;
+/** Once somebody has claimed Miyoul, the first jump goes to a star that is still free, so that a newcomer can claim where they land. */
 async function freeTarget() {
   const first = target;
   try {
     const others = [...NAMED.map(([x, y]) => cosmos.systemAt(x, y)!), ...Array.from({ length: 5 }, randomTarget)].filter((s) => spot(s) !== spot(first)), taken = await (await chain()).claimed([first, ...others]);
     const free = taken.has(spot(first)) && others.find((s) => !taken.has(spot(s)));
-    if (free && scene === 0 && target === first) (target = free), showTarget();
-  } catch { /* Giaryy it is */ }
+    if (free && scene < 2 && target === first) (target = free), showTarget();
+  } catch { /* Miyoul it is */ }
+}
+/** Straight to the star. On the title it first gives Stellar a moment to say which one is still free. */
+async function skip() {
+  if (scene === 0) await Promise.race([freed, wait(1500)]);
+  if (scene < 3) void goTo(4, { force: true });
 }
 /** The next star: a short way on. */
 function randomNear(): System {
@@ -1022,8 +1029,8 @@ const claim = () => record(async (c, say) => {
   const d = await c.discovery(s);
   if (sys !== s || scene !== 4 || !d) return;
   disco = d;
-  claimState = {};
-  void showLog({ layout: "left", bright: true, lines: [claimLine(s, d.ledger)], data: `<p class="log__text log__flag">Written to Stellar in ${receipt.seconds.toFixed(1)} seconds. ${out(c.link(receipt), "See it", "")}</p>`, actions: systemActions() })
+  claimState = { receipt: `Written to Stellar in ${receipt.seconds.toFixed(1)} seconds. ${out(c.link(receipt), "See it", "")}` };
+  void showLog({ layout: "left", bright: true, lines: [claimLine(s, d.ledger)], data: systemData(), actions: systemActions() })
     .then((heard) => { if (heard && sys === s && !piloting && !exploring) void certificateModal(s, true); });
 });
 /** Stellar puts records to sleep that nobody renews, and lets anyone renew any of them: here, a star's beacon. */
@@ -1370,7 +1377,7 @@ function bind() {
 function bindJourney() {
   $("beginBtn").onclick = begin;
   addEventListener("click", () => void readTitle()); // anywhere on the title: sound is allowed from here on
-  $("skipBtn").onclick = () => goTo(4, { force: true });
+  $("skipBtn").onclick = () => void skip();
   $("ccBtn").onclick = () => setCC($("ccBtn").getAttribute("aria-pressed") !== "true");
   $("walletBtn").onclick = walletClick;
   $("cue").onclick = () => (scene === LAST ? goTo(1) : next());
@@ -1436,13 +1443,13 @@ function bindJourney() {
     if (piloting) return void (e.key === "Escape" && setPilot(false)); // other keys fly the lander
     if (exploring) return void (e.key === "Escape" && setExplore(false)); // other keys fly the camera
     if (scene === 0) {
-      if (e.key === "Escape") return void goTo(4, { force: true });
+      if (e.key === "Escape") return void skip();
       if ((e.target as HTMLElement).closest("button:not(#beginBtn), a")) return; // the key presses that one
       if (e.key === "Enter" || e.key === " ") return e.preventDefault(), void (e.repeat || begin());
       return;
     }
     if (scene === 4 && FLY_START.has(e.code)) return e.preventDefault(), void flyFromArrival(e.code);
-    if (e.key === "Escape") return void (hush(), scene < 3 ? goTo(4, { force: true }) : scene === 5 ? goTo(4) : undefined);
+    if (e.key === "Escape") return void (hush(), scene < 3 ? skip() : scene === 5 ? goTo(4) : undefined);
     if (["ArrowDown", "PageDown", " "].includes(e.key) && !(e.target as HTMLElement).matches("button, a")) return e.preventDefault(), void next();
     if (["ArrowUp", "PageUp"].includes(e.key)) return e.preventDefault(), void prev();
   });
@@ -1555,7 +1562,7 @@ async function boot() {
   $("dailyLink").textContent = finished(daybook()[today]) ? `Daily Star ${today}, played` : `Play Daily Star ${today}`;
   $("olRoll").onclick = () => (tick(), (target = randomTarget()), showTarget());
   void latestDiscovery();
-  if (!asked) void freeTarget();
+  if (!asked) freed = freeTarget();
   updateWallet();
   updateJourney();
   $("opening").classList.add("opening--ready");

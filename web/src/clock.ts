@@ -31,6 +31,7 @@ class Clock {
   /** Seconds this device's clock is slow by; 0 when it is about right. */
   slow = 0;
   #ahead: number[] = [];
+  #missed = 0;
   #at = performance.now();
   #heard: (() => void)[] = [];
 
@@ -46,7 +47,9 @@ class Clock {
       this.slow = slowBy(this.#ahead);
       this.#at = performance.now();
       this.online = true;
+      this.#missed = 0;
     } catch {
+      if (++this.#missed < 2 && navigator.onLine) return; // one late answer is not a lost connection
       this.online = false; // keeps counting from the last one it knew
     }
     this.#heard.forEach((f) => f());

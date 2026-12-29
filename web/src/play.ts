@@ -338,7 +338,7 @@ export async function play(root: HTMLElement, helm: Helm, id: number, scanned = 
     const homes = homesOf(live.crew, sector.centre), { bright, faint } = drawing(live.crew, sector.centre), friends = me()?.met.length;
     sea.light(homes);
     sea.join(bright, faint);
-    sea.frame(homes);
+    sea.frame(homes, 1.45);
     const r = live.revealed && at.get(spot(live.revealed)), winners = finders(live.crew), home = me()?.home;
     return [
       h("h2", {}, "The hunt is over."),

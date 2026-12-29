@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import type { Chain, Hunter, Snapshot } from "../src/chain.ts";
-import { slowBy } from "../src/clock.ts";
+import { clock, slowBy } from "../src/clock.ts";
 import { andMet, caughtUp } from "../src/crew.ts";
 import { store } from "../src/store.ts";
 
@@ -60,4 +60,36 @@ test("a hunt is followed by one loop, and an old answer never replaces a newer o
   waiting[2](3), await settle();
   assert.deepEqual(seen, [2]);
   mock.timers.reset();
+});
+
+test("one late answer from Stellar is not called offline, two in a row are", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let there = true, connected = true, heard = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (!there) throw new Error("late");
+    return Response.json({ result: { sequence: 7, closeTime: String(Math.floor(Date.now() / 1000)) } });
+  });
+  const real = { document: globalThis.document, navigator: Object.getOwnPropertyDescriptor(globalThis, "navigator")! };
+  Object.assign(globalThis, { document: { hidden: false } });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { get onLine() { return connected; } } });
+  t.after(() => {
+    Object.assign(globalThis, { document: real.document });
+    Object.defineProperty(globalThis, "navigator", real.navigator);
+  });
+  const next = async () => {
+    t.mock.timers.tick(8000);
+    await new Promise((r) => setImmediate(r));
+    return clock.online;
+  };
+  clock.onSync(() => heard++);
+  await clock.start();
+  assert.equal(clock.online, true);
+  there = false;
+  assert.equal(await next(), true);
+  assert.equal(heard, 1); // nothing on the page changes for it
+  assert.equal(await next(), false);
+  there = true;
+  assert.equal(await next(), true);
+  there = connected = false; // the device itself says so
+  assert.equal(await next(), false);
 });

@@ -130,7 +130,7 @@ export async function screen(root: HTMLElement, helm: Helm, id: number) {
       sea.drifting = false;
       sea.inset(innerHeight * 0.3);
       stage.setFloor(innerHeight * 0.3);
-      sea.frame(homes);
+      sea.frame(homes, 1.45);
     }
     const { bright, faint } = drawing(live.crew, sector.centre);
     sea.join(bright, faint);
